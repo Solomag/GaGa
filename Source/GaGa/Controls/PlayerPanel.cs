@@ -157,7 +157,7 @@ namespace GaGa.Controls
         private void LayOut(Int32 width)
         {
             Int32 pad = S(10);
-            Int32 button = S(34);
+            Int32 button = S(26);
             Int32 gap = S(10);
 
             PlayButton.SetBounds(pad, pad, button, button);
