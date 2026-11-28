@@ -41,14 +41,14 @@ namespace GaGa
         private readonly Player player;
 
         // constant menu items:
-        private readonly ToolStripMenuItem nowPlayingItem;
-        private readonly ToolStripSeparator nowPlayingSeparator;
+        // the player block on top: play/stop, station, track, star, volume and mute:
+        private readonly PlayerPanel playerPanel;
+        private readonly ToolStripSeparator playerSeparator;
         private readonly ToolStripMenuItem dynamicMenuMarker;
         private readonly ToolStripMenuItem errorOpenItem;
         private readonly ToolStripMenuItem errorReadItem;
         private readonly ToolStripMenuItem editItem;
         private readonly ToolStripMenuItem searchItem;
-        private readonly ToolStripMenuItem favoriteItem;
         private readonly ToolStripMenuItem exitItem;
 
         // recording submenu:
@@ -61,9 +61,7 @@ namespace GaGa
         // station search window, while open:
         private SearchDialog searchDialog;
 
-        // volume, right in the menu:
-        private readonly ToolStripLabeledTrackBar volumeTrackBar;
-        private readonly ToolStripMenuItem muteItem;
+        // volume (the bar is in the player block):
         private TrayIconWheel trayIconWheel;
         private readonly ToolStripMenuItem optionsVolumeStepItem;
         private static readonly Int32[] VolumeSteps = { 1, 2, 5, 10 };
@@ -85,7 +83,7 @@ namespace GaGa
         private Boolean updateCheckRunning;
 
         /// <summary>Section of the streams file that "Add to favorites" writes to.</summary>
-        private const String FavoritesSection = "Favorites";
+        private const String FavoritesSection = SearchDialog.FavoritesSection;
 
         /// <summary>
         /// GaGa implementation.
@@ -105,6 +103,10 @@ namespace GaGa
             notifyIcon = new NotifyIcon(container);
             notifyIcon.ContextMenuStrip = new ContextMenuStrip();
             notifyIcon.ContextMenuStrip.Renderer = toolStripRenderer;
+            // the main menu has no checkmarks (the submenus do): the player
+            // block and the items start at the left edge (see PlayerPanelFitWidth):
+            notifyIcon.ContextMenuStrip.ShowImageMargin = false;
+            notifyIcon.ContextMenuStrip.ShowCheckMargin = false;
             notifyIcon.Visible = true;
 
             // settings:
@@ -119,13 +121,8 @@ namespace GaGa
             player = new Player(notifyIcon);
 
             // constant menu items:
-            nowPlayingItem = new ToolStripMenuItem();
-            nowPlayingItem.Font = new Font(nowPlayingItem.Font, FontStyle.Bold);
-            nowPlayingItem.ToolTipText = "Click to copy";
-            nowPlayingItem.Available = false;
-
-            nowPlayingSeparator = new ToolStripSeparator();
-            nowPlayingSeparator.Available = false;
+            playerPanel = new PlayerPanel();
+            playerSeparator = new ToolStripSeparator();
 
             dynamicMenuMarker = new ToolStripMenuItem();
             dynamicMenuMarker.Visible = false;
@@ -137,13 +134,10 @@ namespace GaGa
             errorReadItem.Text = "Error reading streams file (click for details)";
 
             editItem = new ToolStripMenuItem();
-            editItem.Text = "&Edit streams file";
+            editItem.Text = EditItemText;
 
             searchItem = new ToolStripMenuItem();
             searchItem.Text = "&Search stations...";
-
-            favoriteItem = new ToolStripMenuItem();
-            favoriteItem.Text = "Add to &favorites";
 
             // recording submenu:
             recordingsFolder = Path.Combine(Util.ApplicationFolder, "Recordings");
@@ -170,19 +164,7 @@ namespace GaGa
             exitItem = new ToolStripMenuItem();
             exitItem.Text = "E&xit";
 
-            // volume:
-            volumeTrackBar = new ToolStripLabeledTrackBar();
-            volumeTrackBar.Label.Text = "Volume";
-            volumeTrackBar.TrackBar.Minimum = 0;
-            volumeTrackBar.TrackBar.Maximum = 100;
-            volumeTrackBar.TrackBar.SmallChange = 1;
-            volumeTrackBar.TrackBar.LargeChange = 10;
-            volumeTrackBar.TrackBar.TickFrequency = 10;
-
-            // the backcolor of the trackbar follows the renderer, see ThemeUpdate()
-
-            muteItem = new ToolStripMenuItem();
-            muteItem.Text = "&Mute";
+            // the colors of the player block follow the renderer, see ThemeUpdate()
 
             // options submenu:
             optionsMenuItem = new ToolStripMenuItem();
@@ -259,7 +241,7 @@ namespace GaGa
             KeyboardHook.Hooker.Add("Volume Down", Keys.VolumeDown);
 
             // apply settings before wiring events:
-            volumeTrackBar.TrackBar.Value = Math.Max(0, Math.Min(100, settings.VolumePercent));
+            playerPanel.VolumeBar.Value = Math.Max(0, Math.Min(100, settings.VolumePercent));
 
             // the balance control is gone: always centered
             // (the old setting stays untouched in the settings file):
@@ -287,13 +269,17 @@ namespace GaGa
 
             // wire events:
             notifyIcon.ContextMenuStrip.Opening += OnMenuOpening;
+            notifyIcon.ContextMenuStrip.KeyDown += OnMenuKeyDown;
             notifyIcon.MouseClick += OnIconMouseClick;
 
             errorOpenItem.Click += OnErrorOpenItemClick;
             errorReadItem.Click += OnErrorReadItemClick;
             editItem.Click += OnEditItemClick;
             searchItem.Click += OnSearchItemClick;
-            favoriteItem.Click += OnFavoriteItemClick;
+            playerPanel.StarButton.Click += OnFavoriteItemClick;
+            playerPanel.PlayButton.Click += (s, args) => { player.TogglePlay(); PlayerPanelUpdate(); };
+            playerPanel.MuteButton.Click += (s, args) => { player.ToggleMute(); PlayerPanelUpdate(); };
+            playerPanel.TrackClicked += OnNowPlayingItemClick;
             recordToggleItem.Click += OnRecordToggleItemClick;
             recordOpenFolderItem.Click += OnRecordOpenFolderItemClick;
             optionsStartWithWindowsItem.Click += OnStartWithWindowsItemClick;
@@ -301,11 +287,10 @@ namespace GaGa
             optionsCheckUpdatesNowItem.Click += (s, args) => UpdateCheck(true);
             updateCheckTimer.Tick += (s, args) => { updateCheckTimer.Stop(); UpdateCheck(false); };
             exitItem.Click += OnExitItemClick;
-            nowPlayingItem.Click += OnNowPlayingItemClick;
             player.TitleChanged += OnPlayerTitleChanged;
+            player.StateChanged += (s, args) => PlayerPanelRefresh();
 
-            volumeTrackBar.TrackBar.ValueChanged += OnVolumeTrackBarChanged;
-            muteItem.Click += (s, args) => player.ToggleMute();
+            playerPanel.VolumeBar.ValueChanged += OnVolumeTrackBarChanged;
 
             optionsEnableAutoPlayItem.CheckOnClick = true;
             optionsEnableTrackNotificationsItem.CheckOnClick = true;
@@ -445,7 +430,8 @@ namespace GaGa
                 {
                     break;
                 }
-                else if (item != nowPlayingItem && item != nowPlayingSeparator)
+                else if (item != playerPanel && item != playerSeparator
+                      && item != errorOpenItem && item != errorReadItem)
                 {
                     disposable.Add(item);
                 }
@@ -462,7 +448,10 @@ namespace GaGa
 
             // at this point, all the menu items are dead
             // perform GC to make memory usage as deterministic/predictable
-            // as possible:
+            // as possible (not while the menu is open: it would stall the click):
+            if (notifyIcon.ContextMenuStrip.Visible)
+                return;
+
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
@@ -476,53 +465,120 @@ namespace GaGa
         {
             ContextMenuStrip menu = notifyIcon.ContextMenuStrip;
 
+            // the streams file goes between the player block and the marker:
+            //   Favorites, then the user groups and stations in the file order.
+            ToolStripItem errorItem = null;
             try
             {
                 MenuClear();
-                menu.Items.Add(nowPlayingItem);
-                menu.Items.Add(nowPlayingSeparator);
+                menu.Items.Add(playerPanel);
+                menu.Items.Add(playerSeparator);
                 streamsFileLoader.LoadTo(menu, OnStreamItemClick);
-                menu.Items.Add(dynamicMenuMarker);
-
                 editItem.Enabled = true;
             }
             catch (StreamsFileReadError exception)
             {
                 MenuClear();
-                menu.Items.Add(nowPlayingItem);
-                menu.Items.Add(nowPlayingSeparator);
-                menu.Items.Add(dynamicMenuMarker);
-                menu.Items.Add(errorReadItem);
+                menu.Items.Add(playerPanel);
+                menu.Items.Add(playerSeparator);
 
                 errorReadItem.Tag = exception;
+                errorItem = errorReadItem;
                 editItem.Enabled = true;
             }
             catch (Exception exception)
             {
                 MenuClear();
-                menu.Items.Add(nowPlayingItem);
-                menu.Items.Add(nowPlayingSeparator);
-                menu.Items.Add(dynamicMenuMarker);
-                menu.Items.Add(errorOpenItem);
+                menu.Items.Add(playerPanel);
+                menu.Items.Add(playerSeparator);
 
                 errorOpenItem.Tag = exception;
+                errorItem = errorOpenItem;
                 editItem.Enabled = false;
             }
 
-            menu.Items.Add(editItem);
-            menu.Items.Add(searchItem);
-            menu.Items.Add(favoriteItem);
-            menu.Items.Add("-");
+            // the stations from the file (none when it couldn't be read):
+            List<ToolStripItem> loaded = new List<ToolStripItem>();
+            for (Int32 i = menu.Items.IndexOf(playerSeparator) + 1; i < menu.Items.Count; i++)
+                loaded.Add(menu.Items[i]);
+
+            // Favorites always comes first, also when it's not in the file yet:
+            ToolStripMenuItem favorites = null;
+            foreach (ToolStripItem item in loaded)
+            {
+                ToolStripMenuItem group = item as ToolStripMenuItem;
+                if (IsGroup(group) && String.Equals(group.Text, FavoritesSection, StringComparison.OrdinalIgnoreCase))
+                {
+                    favorites = group;
+                    break;
+                }
+            }
+
+            if (favorites != null)
+            {
+                menu.Items.Remove(favorites);
+                loaded.Remove(favorites);
+            }
+            else if (errorItem == null)
+            {
+                // (an unreadable file gets no "empty" Favorites, only the error)
+                favorites = new ToolStripMenuItem(FavoritesSection);
+                ToolStripMenuItem none = new ToolStripMenuItem("No favorites yet: click ☆ above");
+                none.Enabled = false;
+                favorites.DropDownItems.Add(none);
+            }
+
+            if (favorites != null)
+                menu.Items.Insert(menu.Items.IndexOf(playerSeparator) + 1, favorites);
+
+            // the user groups (sections of the file other than Favorites):
+            List<ToolStripMenuItem> groups = new List<ToolStripMenuItem>();
+            foreach (ToolStripItem item in loaded)
+            {
+                ToolStripMenuItem group = item as ToolStripMenuItem;
+                if (IsGroup(group))
+                    groups.Add(group);
+            }
+
+            if (errorItem != null)
+                menu.Items.Add(errorItem);
+
+            menu.Items.Add(dynamicMenuMarker);
             menu.Items.Add(recentMenuItem);
+            menu.Items.Add(searchItem);
+
+            // with a single group, "Edit streams file..." goes at the end of it,
+            // whatever its name; otherwise (several, none, unreadable file) here:
+            if (errorItem == null && groups.Count == 1)
+            {
+                ToolStripMenuItem groupEdit = new ToolStripMenuItem(EditItemText);
+                groupEdit.Click += OnEditItemClick;
+                groups[0].DropDownItems.Add(new ToolStripSeparator());
+                groups[0].DropDownItems.Add(groupEdit);
+            }
+            else
+            {
+                menu.Items.Add(editItem);
+            }
+
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(historyMenuItem);
             menu.Items.Add(recordMenuItem);
             menu.Items.Add(sleepMenuItem);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(optionsMenuItem);
-            menu.Items.Add("-");
-            menu.Items.Add(volumeTrackBar);
-            menu.Items.Add(muteItem);
-            menu.Items.Add("-");
             menu.Items.Add(exitItem);
+        }
+
+        private const String EditItemText = "&Edit streams file...";
+
+        /// <summary>
+        /// A group (section) from the streams file, as opposed to a station
+        /// (stations keep their address in .Tag).
+        /// </summary>
+        private static Boolean IsGroup(ToolStripMenuItem item)
+        {
+            return item != null && !(item.Tag is Uri);
         }
 
         /// <summary>
@@ -539,40 +595,32 @@ namespace GaGa
                     break;
 
                 ToolStripMenuItem menuItem = item as ToolStripMenuItem;
-                if (menuItem != null && menuItem != nowPlayingItem)
+                if (menuItem != null)
                     MenuMarkCurrentStream(menuItem, current);
             }
         }
 
         /// <summary>
-        /// Mark an item (recursively) when it is, or contains, the current stream.
+        /// Check the current stream inside the lists (recursively); the groups
+        /// themselves get no checkmark, only their arrow.
         /// A stream listed more than once (e.g. also in Favorites) is marked everywhere.
-        /// Returns whether the item was marked.
         /// </summary>
-        private Boolean MenuMarkCurrentStream(ToolStripMenuItem item, PlayerStream current)
+        private void MenuMarkCurrentStream(ToolStripMenuItem item, PlayerStream current)
         {
-            Boolean marked = false;
-
-            if (item.DropDownItems.Count > 0)
+            if (IsGroup(item))
             {
                 foreach (ToolStripItem child in item.DropDownItems)
                 {
                     ToolStripMenuItem childItem = child as ToolStripMenuItem;
-                    if (childItem != null && MenuMarkCurrentStream(childItem, current))
-                        marked = true;
+                    if (childItem != null)
+                        MenuMarkCurrentStream(childItem, current);
                 }
-            }
-            else
-            {
-                Uri uri = item.Tag as Uri;
-                // by address: the same station may have another name in Favorites
-                marked = current != null
-                      && uri != null
-                      && uri == current.Uri;
+                return;
             }
 
-            item.Checked = marked;
-            return marked;
+            Uri uri = (Uri) item.Tag;
+            // by address: the same station may have another name in Favorites
+            item.Checked = current != null && uri == current.Uri;
         }
 
         /// <summary>
@@ -598,11 +646,10 @@ namespace GaGa
             MenuMarkCurrentStream();
             MenuUpdateStates();
             ExtrasMenuUpdate();
-            NowPlayingUpdate();
-            muteItem.Checked = player.IsMuted;
-            muteItem.Enabled = !player.IsIdle;
+            PlayerPanelUpdate();
 
             notifyIcon.ContextMenuStrip.ResumeLayout();
+            PlayerPanelFitWidth();    // measures the menu: after resuming its layout
             e.Cancel = false;
             notifyIcon.ShowContextMenuStrip(position);
         }
@@ -618,7 +665,7 @@ namespace GaGa
         private void OnPlayerTitleChanged(Object sender, EventArgs e)
         {
             String title = player.Title;
-            NowPlayingUpdate();
+            PlayerPanelRefresh();
 
             if (title == null)
                 return;
@@ -632,36 +679,117 @@ namespace GaGa
         }
 
         /// <summary>
-        /// The line on top of the menu: always there while a station is selected,
-        /// so that the menu doesn't jump when the track title arrives.
-        /// It shows the track when known, the station otherwise.
+        /// The player block on top of the menu: station, track, play/stop,
+        /// favorite star and mute, as they are now.
         /// </summary>
-        private void NowPlayingUpdate()
+        private void PlayerPanelUpdate()
         {
             PlayerStream source = player.Source;
-            Boolean show = source != null;
 
-            nowPlayingItem.Available = show;
-            nowPlayingSeparator.Available = show;
-            if (!show)
-                return;
+            Boolean favorite = false;
+            try
+            {
+                favorite = source != null && StreamsFileWriter.ContainsInSection(streamsFilepath, FavoritesSection, source.Uri);
+            }
+            catch (Exception)
+            {
+            }
 
-            String text;
-            if (player.Title != null)
-                text = player.Title;
-            else if (player.IsIdle)
-                text = source.Name + "  (stopped)";
-            else
-                text = source.Name;
-
-            // '&' would be taken as a menu mnemonic:
-            text = (text.Length > 80) ? (text.Substring(0, 77) + "...") : text;
-            nowPlayingItem.Text = text.Replace("&", "&&");
-            nowPlayingItem.ToolTipText = (player.Title != null) ? (source.Name + "\nClick to copy") : null;
+            playerPanel.SetState(
+                (source != null) ? source.Name : null,
+                player.Title,
+                !player.IsIdle,
+                favorite,
+                player.IsMuted
+            );
         }
 
         /// <summary>
-        /// Now playing clicked, copy the track title to the clipboard.
+        /// Update the player block when the menu is open
+        /// (it is updated anyway each time the menu opens).
+        /// </summary>
+        private void PlayerPanelRefresh()
+        {
+            if (notifyIcon.ContextMenuStrip.Visible)
+                PlayerPanelUpdate();
+        }
+
+        /// <summary>
+        /// Keyboard for the player block, which has no menu mnemonics:
+        /// Ctrl+P play/stop, Ctrl+M mute, Ctrl+F favorite,
+        /// Ctrl+C copy the track, Ctrl+Plus / Ctrl+Minus volume.
+        /// </summary>
+        private void OnMenuKeyDown(Object sender, KeyEventArgs e)
+        {
+            // (Shift allowed: "+" needs it on many layouts)
+            if (!e.Control || e.Alt)
+                return;
+
+            Button button = null;
+            switch (e.KeyCode)
+            {
+                case Keys.P: button = playerPanel.PlayButton; break;
+                case Keys.M: button = playerPanel.MuteButton; break;
+                case Keys.F: button = playerPanel.StarButton; break;
+
+                case Keys.C:
+                    OnNowPlayingItemClick(sender, EventArgs.Empty);
+                    break;
+
+                case Keys.Oemplus:
+                case Keys.Add:
+                    VolumeChangeBy(volumeStep);
+                    break;
+
+                case Keys.OemMinus:
+                case Keys.Subtract:
+                    VolumeChangeBy(-volumeStep);
+                    break;
+
+                default:
+                    return;
+            }
+
+            if (button != null && button.Enabled)
+                button.PerformClick();
+
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+
+        /// <summary>
+        /// The player block spans the whole menu width.
+        /// </summary>
+        private void PlayerPanelFitWidth()
+        {
+            ContextMenuStrip menu = notifyIcon.ContextMenuStrip;
+
+            // stations outside any section sit in the main menu itself,
+            // the playing one needs room for its checkmark:
+            Boolean rootStations = false;
+            foreach (ToolStripItem item in menu.Items)
+            {
+                if (item.Tag is Uri)
+                    rootStations = true;
+            }
+            menu.ShowCheckMargin = rootStations;
+
+            // how wide the menu is for its other items:
+            playerPanel.FitWidth(0);
+            menu.PerformLayout();
+            Int32 itemsWidth = menu.Width;
+
+            // what the menu adds around the block (block wider than the items here):
+            playerPanel.FitWidth(itemsWidth);
+            menu.PerformLayout();
+            Int32 around = menu.Width - playerPanel.Width;
+
+            playerPanel.FitWidth(itemsWidth - around);
+            menu.PerformLayout();
+        }
+
+        /// <summary>
+        /// The track line clicked, copy the track title to the clipboard.
         /// </summary>
         private void OnNowPlayingItemClick(Object sender, EventArgs e)
         {
@@ -671,6 +799,7 @@ namespace GaGa
             try
             {
                 Clipboard.SetText(player.Title);
+                playerPanel.ShowCopied();
             }
             catch (Exception)
             {
@@ -695,7 +824,7 @@ namespace GaGa
         /// </summary>
         private void VolumeChangeBy(Int32 percent)
         {
-            TrackBar bar = volumeTrackBar.TrackBar;
+            TrackBar bar = playerPanel.VolumeBar;
             bar.Value = Math.Max(bar.Minimum, Math.Min(bar.Maximum, bar.Value + percent));
             player.ShowVolumeIcon();
         }
@@ -706,13 +835,13 @@ namespace GaGa
         /// </summary>
         private void VolumeUpdate()
         {
-            Double current = (Double) volumeTrackBar.TrackBar.Value;
-            Double maximum = volumeTrackBar.TrackBar.Maximum;
+            Double current = (Double) playerPanel.VolumeBar.Value;
+            Double maximum = playerPanel.VolumeBar.Maximum;
 
             Double volume = current / maximum;
             Double percent = volume * 100;
 
-            volumeTrackBar.Label.Text = "Volume  " + percent.ToString() + "%";
+            playerPanel.SetPercent((Int32) Math.Round(percent));
             player.Volume = volume;
         }
 
@@ -856,6 +985,9 @@ namespace GaGa
                     break;
                 }
             }
+
+            // the menu may be open meanwhile:
+            PlayerPanelRefresh();
         }
 
         ///
@@ -989,8 +1121,8 @@ namespace GaGa
             if (trayIconWheel != null)
                 trayIconWheel.Dispose();
 
-            settings.LastVolumePercent = volumeTrackBar.TrackBar.Value;
-            settings.LastVolumeTrackBarValue = (volumeTrackBar.TrackBar.Value + 2) / 5;
+            settings.LastVolumePercent = playerPanel.VolumeBar.Value;
+            settings.LastVolumeTrackBarValue = (playerPanel.VolumeBar.Value + 2) / 5;
             settings.LastPlayerStream = player.Source;
             settings.OptionsEnableAutoPlayChecked = optionsEnableAutoPlayItem.Checked;
             settings.OptionsEnableMultimediaKeysChecked = optionsEnableMultimediaKeysItem.Checked;

@@ -16,27 +16,36 @@ using GaGa.StreamsFile;
 namespace GaGa.Search
 {
     /// <summary>
-    /// Search the radio-browser.info directory, listen to stations
-    /// and add them to the streams file.
+    /// Search the radio-browser.info directory by name, country and genre,
+    /// listen to stations and add them to the favorites or the streams file.
     /// </summary>
     internal class SearchDialog : Form
     {
         /// <summary>
-        /// Section of the streams file that found stations are added to.
+        /// Section of the streams file that "Add to streams file" writes to.
         /// </summary>
         public const String StreamsFileSection = "Found stations";
+
+        /// <summary>
+        /// Section of the streams file for favorites (the star in the tray menu too).
+        /// </summary>
+        public const String FavoritesSection = "Favorites";
+
+        private const String Hint = "Type a station name, or pick a country or a genre (or both).";
+        private const String StatusIdle = "Stations from radio-browser.info.";
+        private const String StatusFiltersFailed = "Unable to get the list of countries or genres (open it to try again).";
 
         private readonly String streamsFilepath;
 
         private readonly TextBox queryTextBox;
         private readonly ComboBox countryComboBox;
-        private readonly TextBox filterTextBox;
-        private readonly System.Windows.Forms.Timer filterTimer;
-        private readonly ComboBox fieldComboBox;
-        private readonly Button searchButton;
+        private readonly ComboBox genreComboBox;
+        private readonly System.Windows.Forms.Timer typingTimer;
         private readonly ListView resultsListView;
+        private readonly Label hintLabel;
         private readonly Label statusLabel;
-        private readonly Button playButton;
+        private readonly Button listenButton;
+        private readonly Button favoriteButton;
         private readonly Button addButton;
         private readonly Button closeButton;
         private readonly Label nowLabel;
@@ -53,16 +62,12 @@ namespace GaGa.Search
         public static Size LastSize = Size.Empty;
 
         /// <summary>
-        /// Last search mode and browsed country (two letters), kept like LastSize.
+        /// Kept in the settings for older versions, not used any more.
         /// </summary>
         public static Int32 LastMode;
         public static String LastCountry;
 
-        // modes in the "by" box:
-        private const Int32 ModeName = 0, ModeGenre = 1, ModeCountry = 2, ModeBrowseCountry = 3;
-
-        // what was loaded (in the directory's order: most popular first),
-        // and the part of it the filter lets through, as shown:
+        // the results, most popular first (exact names on top), as shown:
         private List<RadioStation> loaded = new List<RadioStation>();
         private List<RadioStation> shown = new List<RadioStation>();
         private Int32 sortColumn = -1;
@@ -76,6 +81,9 @@ namespace GaGa.Search
         /// </summary>
         public event Action<String, Uri> PlayRequested;
 
+        private const String AnyCountry = "Any country";
+        private const String AnyGenre = "Any genre";
+
         public SearchDialog(String streamsFilepath)
         {
             this.streamsFilepath = streamsFilepath;
@@ -85,13 +93,13 @@ namespace GaGa.Search
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(760, 480);
-            MinimumSize = new Size(520, 320);
+            MinimumSize = new Size(560, 320);
             if (!LastSize.IsEmpty)
                 Size = LastSize;
             ShowInTaskbar = true;
             KeyPreview = true;
 
-            // search row: [query.............] [Name v] [Search]
+            // search row: [name.............] [Country v] [Genre v]
             TableLayoutPanel top = new TableLayoutPanel();
             top.Dock = DockStyle.Top;
             top.AutoSize = true;
@@ -102,41 +110,39 @@ namespace GaGa.Search
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-            // the query box, or the country list when browsing a country, in the same place:
-            Panel queryPanel = new Panel();
-            queryPanel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            queryPanel.Margin = new Padding(0, 0, 6, 0);
-
             queryTextBox = new TextBox();
-            queryTextBox.Dock = DockStyle.Fill;
+            queryTextBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            queryTextBox.Margin = new Padding(0, 0, 6, 0);
+            queryTextBox.AccessibleName = "Station name";
 
             countryComboBox = new ComboBox();
             countryComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            countryComboBox.Dock = DockStyle.Fill;
+            countryComboBox.Width = 180;
             countryComboBox.MaxDropDownItems = 25;
-            countryComboBox.Visible = false;
+            countryComboBox.Anchor = AnchorStyles.Left;
+            countryComboBox.Margin = new Padding(0, 0, 6, 0);
+            countryComboBox.AccessibleName = "Country";
+            countryComboBox.Items.Add(AnyCountry);
+            countryComboBox.SelectedIndex = 0;
 
-            queryPanel.Controls.Add(queryTextBox);
-            queryPanel.Controls.Add(countryComboBox);
-            queryPanel.Height = Math.Max(queryTextBox.PreferredHeight, countryComboBox.PreferredHeight);
+            genreComboBox = new ComboBox();
+            genreComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            genreComboBox.Width = 150;
+            genreComboBox.MaxDropDownItems = 25;
+            genreComboBox.Anchor = AnchorStyles.Left;
+            genreComboBox.Margin = new Padding(0);
+            genreComboBox.AccessibleName = "Genre";
+            genreComboBox.Items.Add(AnyGenre);
+            genreComboBox.SelectedIndex = 0;
 
-            fieldComboBox = new ComboBox();
-            fieldComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            fieldComboBox.Items.AddRange(new Object[] { "by name", "by genre", "by country", "browse a country" });
-            fieldComboBox.SelectedIndex = 0;
-            fieldComboBox.Width = 130;
-            fieldComboBox.Anchor = AnchorStyles.Left;
-            fieldComboBox.Margin = new Padding(0, 0, 6, 0);
+            top.Controls.Add(queryTextBox, 0, 0);
+            top.Controls.Add(countryComboBox, 1, 0);
+            top.Controls.Add(genreComboBox, 2, 0);
 
-            searchButton = new Button();
-            searchButton.Text = "&Search";
-            searchButton.Size = new Size(96, 27);
-            searchButton.Anchor = AnchorStyles.Left;
-            searchButton.Margin = new Padding(0);
-
-            top.Controls.Add(queryPanel, 0, 0);
-            top.Controls.Add(fieldComboBox, 1, 0);
-            top.Controls.Add(searchButton, 2, 0);
+            // a pause in typing starts the search, Enter right away:
+            typingTimer = new System.Windows.Forms.Timer();
+            typingTimer.Interval = 450;
+            typingTimer.Tick += (sender, e) => SearchNow();
 
             // results:
             resultsListView = new ListView();
@@ -147,53 +153,32 @@ namespace GaGa.Search
             resultsListView.MultiSelect = false;
             resultsListView.ShowItemToolTips = true;
 
-            // virtual: only the visible rows exist, so the whole directory (tens
-            // of thousands of stations) scrolls and filters without delay:
+            // virtual: only the visible rows exist:
             resultsListView.VirtualMode = true;
             resultsListView.VirtualListSize = 0;
             resultsListView.RetrieveVirtualItem += OnRetrieveItem;
             resultsListView.ColumnClick += OnColumnClick;
 
-            // filter row: what is loaded, narrowed down as you type:
-            TableLayoutPanel filterRow = new TableLayoutPanel();
-            filterRow.Dock = DockStyle.Top;
-            filterRow.AutoSize = true;
-            filterRow.ColumnCount = 2;
-            filterRow.RowCount = 1;
-            filterRow.Padding = new Padding(8, 0, 8, 0);
-            filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-
-            Label filterLabel = new Label();
-            filterLabel.Text = "Filter the list:";
-            filterLabel.AutoSize = true;
-            filterLabel.Anchor = AnchorStyles.Left;
-            filterLabel.Margin = new Padding(0, 0, 6, 0);
-
-            filterTextBox = new TextBox();
-            filterTextBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            filterTextBox.Margin = new Padding(0);
-
-            filterRow.Controls.Add(filterLabel, 0, 0);
-            filterRow.Controls.Add(filterTextBox, 1, 0);
-
-            filterTimer = new System.Windows.Forms.Timer();
-            filterTimer.Interval = 200;
-            filterTimer.Tick += (sender, e) => { filterTimer.Stop(); ApplyFilter(); };
-            filterTextBox.TextChanged += (sender, e) => { filterTimer.Stop(); filterTimer.Start(); };
-            resultsListView.Columns.Add("Station", 280);
-            resultsListView.Columns.Add("Country", 110);
-            resultsListView.Columns.Add("Format", 90);
-            resultsListView.Columns.Add("Genres", 240);
+            resultsListView.Columns.Add("Station", 360);
+            resultsListView.Columns.Add("Country", 150);
+            resultsListView.Columns.Add("Genre", 220);
             resultsListView.ClientSizeChanged += (sender, e) => ColumnsFit();
+
+            // shown instead of the list while there is nothing to search for:
+            hintLabel = new Label();
+            hintLabel.Dock = DockStyle.Fill;
+            hintLabel.TextAlign = ContentAlignment.MiddleCenter;
+            hintLabel.UseMnemonic = false;
+            hintLabel.Text = Hint;
 
             // the list sits in a panel, for even margins around it:
             Panel middle = new Panel();
             middle.Dock = DockStyle.Fill;
             middle.Padding = new Padding(8, 4, 8, 0);
             middle.Controls.Add(resultsListView);
+            middle.Controls.Add(hintLabel);
 
-            // what the selected station is playing:
+            // the selected station: format, bitrate and what it plays:
             nowLabel = new Label();
             nowLabel.Dock = DockStyle.Bottom;
             nowLabel.Height = 26;
@@ -206,17 +191,16 @@ namespace GaGa.Search
             nowTimer.Interval = 700;
             nowTimer.Tick += (sender, e) => { nowTimer.Stop(); NowLookUp(); };
 
-            // bottom row: status ............ [Play] [Add to streams file] [Close]
+            // bottom row: status ...... [Listen] [☆ Add to favorites] [Add to streams file] [Close]
             TableLayoutPanel bottom = new TableLayoutPanel();
             bottom.Dock = DockStyle.Bottom;
             bottom.AutoSize = true;
-            bottom.ColumnCount = 4;
+            bottom.ColumnCount = 5;
             bottom.RowCount = 1;
             bottom.Padding = new Padding(8, 4, 8, 8);
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (Int32 i = 0; i < 4; i++)
+                bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
             statusLabel = new Label();
             statusLabel.Dock = DockStyle.Fill;
@@ -224,15 +208,21 @@ namespace GaGa.Search
             statusLabel.AutoEllipsis = true;
             statusLabel.UseMnemonic = false;
             statusLabel.Margin = new Padding(2, 0, 6, 0);
-            statusLabel.Text = "Search thousands of stations from radio-browser.info.";
+            statusLabel.Text = StatusIdle;
 
-            playButton = new Button();
-            playButton.Text = "&Play";
-            playButton.Size = new Size(90, 27);
-            playButton.Margin = new Padding(0, 0, 6, 0);
+            listenButton = new Button();
+            listenButton.Text = "&Listen";
+            listenButton.Size = new Size(90, 27);
+            listenButton.Margin = new Padding(0, 0, 6, 0);
 
+            favoriteButton = new Button();
+            favoriteButton.AutoSize = true;
+            favoriteButton.MinimumSize = new Size(0, 27);
+            favoriteButton.Margin = new Padding(0, 0, 18, 0);
+
+            // secondary: the whole streams file, in its own section:
             addButton = new Button();
-            addButton.Text = "&Add to streams file";
+            addButton.Text = "Add to streams file";
             addButton.AutoSize = true;
             addButton.MinimumSize = new Size(0, 27);
             addButton.Margin = new Padding(0, 0, 6, 0);
@@ -244,40 +234,49 @@ namespace GaGa.Search
             closeButton.DialogResult = DialogResult.Cancel;
 
             bottom.Controls.Add(statusLabel, 0, 0);
-            bottom.Controls.Add(playButton, 1, 0);
-            bottom.Controls.Add(addButton, 2, 0);
-            bottom.Controls.Add(closeButton, 3, 0);
+            bottom.Controls.Add(listenButton, 1, 0);
+            bottom.Controls.Add(favoriteButton, 2, 0);
+            bottom.Controls.Add(addButton, 3, 0);
+            bottom.Controls.Add(closeButton, 4, 0);
 
             // fill must be added first to be laid out last:
             Controls.Add(middle);
-            Controls.Add(filterRow);
             Controls.Add(top);
             Controls.Add(nowLabel);
             Controls.Add(bottom);
 
-            AcceptButton = searchButton;
             CancelButton = closeButton;
 
-            searchButton.Click += OnSearchClick;
-            playButton.Click += OnPlayClick;
+            queryTextBox.TextChanged += (sender, e) => { typingTimer.Stop(); typingTimer.Start(); };
+            queryTextBox.KeyDown += OnQueryKeyDown;
+            countryComboBox.SelectionChangeCommitted += (sender, e) => SearchNow();
+            genreComboBox.SelectionChangeCommitted += (sender, e) => SearchNow();
+            countryComboBox.DropDown += OnFilterDropDown;
+            genreComboBox.DropDown += OnFilterDropDown;
+            listenButton.Click += OnListenClick;
+            favoriteButton.Click += OnFavoriteClick;
             addButton.Click += OnAddClick;
             closeButton.Click += (sender, e) => Close();
-            resultsListView.ItemActivate += OnPlayClick;
+            resultsListView.ItemActivate += OnListenClick;
             resultsListView.SelectedIndexChanged += (sender, e) => { UpdateButtons(); NowScheduleLookUp(); };
-            fieldComboBox.SelectedIndexChanged += (sender, e) => ModeChanged();
-            countryComboBox.SelectionChangeCommitted += (sender, e) => OnSearchClick(sender, e);
-            FormClosed += (sender, e) => { nowNumber++; nowTimer.Dispose(); filterTimer.Dispose(); };
+            FormClosed += (sender, e) => { nowNumber++; searchNumber++; nowTimer.Dispose(); typingTimer.Dispose(); };
 
-            if (LastMode >= 0 && LastMode < fieldComboBox.Items.Count)
-                fieldComboBox.SelectedIndex = LastMode;
             ResizeEnd += (sender, e) => { if (WindowState == FormWindowState.Normal) LastSize = Size; };
 
+            // the favorite may have changed from the tray meanwhile:
+            Activated += (sender, e) => UpdateButtons();
+
+            ShowHint(Hint);
             UpdateButtons();
         }
 
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+
+            // here, not in the constructor: the window must exist to get the
+            // answer, and the lists are cached after the first time (instant)
+            LoadFilters();
             ColumnsFit();
             queryTextBox.Focus();
         }
@@ -295,17 +294,11 @@ namespace GaGa.Search
             if (width <= 0)
                 return;
 
-            Int32 station = width * 38 / 100;
-            Int32 country = width * 14 / 100;
-            Int32 format = width * 12 / 100;
-
-            resultsListView.Columns[0].Width = station;
-            resultsListView.Columns[1].Width = country;
-            resultsListView.Columns[2].Width = format;
+            resultsListView.Columns[0].Width = width * 48 / 100;
+            resultsListView.Columns[1].Width = width * 20 / 100;
             // -2: the last column takes exactly what is left
-            resultsListView.Columns[3].Width = -2;
+            resultsListView.Columns[2].Width = -2;
 
-            // the columns always fit: never a horizontal scrollbar
             if (resultsListView.IsHandleCreated)
                 ShowScrollBar(resultsListView.Handle, 0 /* SB_HORZ */, false);
 
@@ -318,8 +311,336 @@ namespace GaGa.Search
         }
 
         ///
-        /// Now playing on the selected station
+        /// Filters
         ///
+
+        /// <summary>
+        /// Fill the country and genre lists in the background.
+        /// </summary>
+        private Boolean filtersFailed;
+
+        private void OnFilterDropDown(Object sender, EventArgs e)
+        {
+            if (filtersFailed)
+            {
+                filtersFailed = false;
+                LoadFilters();
+            }
+        }
+
+        private void LoadFilters()
+        {
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                List<RadioBrowser.Country> countries = null;
+                List<RadioBrowser.Tag> genres = null;
+                try { countries = RadioBrowser.Countries(); } catch (Exception) { }
+                try { genres = RadioBrowser.Tags(); } catch (Exception) { }
+
+                OnUiThread(() =>
+                {
+                    if (countries != null)
+                        FillCombo(countryComboBox, countries.ToArray());
+                    if (genres != null)
+                        FillCombo(genreComboBox, genres.ToArray());
+
+                    // tried again when the empty list is opened:
+                    filtersFailed = countries == null || genres == null;
+
+                    // say it only when nothing else is going on, and take it back after a retry:
+                    if (filtersFailed && statusLabel.Text == StatusIdle)
+                        statusLabel.Text = StatusFiltersFailed;
+                    else if (!filtersFailed && statusLabel.Text == StatusFiltersFailed)
+                        statusLabel.Text = StatusIdle;
+                });
+            });
+        }
+
+        private static void FillCombo(ComboBox combo, Object[] items)
+        {
+            // keep "Any ..." and whatever was picked meanwhile:
+            Object picked = combo.SelectedItem;
+            combo.BeginUpdate();
+            while (combo.Items.Count > 1)
+                combo.Items.RemoveAt(1);
+            combo.Items.AddRange(items);
+            combo.SelectedItem = picked;
+            if (combo.SelectedIndex < 0)
+                combo.SelectedIndex = 0;
+            combo.EndUpdate();
+        }
+
+        private String SelectedCountryCode
+        {
+            get
+            {
+                RadioBrowser.Country country = countryComboBox.SelectedItem as RadioBrowser.Country;
+                return (country != null) ? country.Code : null;
+            }
+        }
+
+        private String SelectedGenre
+        {
+            get
+            {
+                RadioBrowser.Tag tag = genreComboBox.SelectedItem as RadioBrowser.Tag;
+                return (tag != null) ? tag.Name : null;
+            }
+        }
+
+        ///
+        /// Searching
+        ///
+
+        private void OnQueryKeyDown(Object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                SearchNow();
+            }
+            else if (e.KeyCode == Keys.Down && shown.Count > 0)
+            {
+                e.SuppressKeyPress = true;
+                resultsListView.Focus();
+            }
+        }
+
+        /// <summary>
+        /// Search with what is typed and picked now. Anything older still
+        /// on its way is ignored when it arrives.
+        /// </summary>
+        private void SearchNow()
+        {
+            typingTimer.Stop();
+
+            String name = queryTextBox.Text.Trim();
+            String country = SelectedCountryCode;
+            String genre = SelectedGenre;
+
+            if (name.Length == 0 && country == null && genre == null)
+            {
+                searchNumber++;
+                loaded = new List<RadioStation>();
+                ApplyResults();
+                ShowHint(Hint);
+                statusLabel.Text = StatusIdle;
+                return;
+            }
+
+            Int32 number = ++searchNumber;
+            statusLabel.Text = "Searching...";
+
+            ThreadPool.QueueUserWorkItem(state =>
+            {
+                List<RadioStation> stations = null;
+                String error = null;
+                try
+                {
+                    stations = RadioBrowser.Search(name, country, genre);
+                }
+                catch (Exception exception)
+                {
+                    error = exception.Message;
+                }
+
+                OnUiThread(() => ShowResults(number, name, stations, error));
+            });
+        }
+
+        private void OnUiThread(Action action)
+        {
+            try
+            {
+                if (!IsDisposed)
+                    BeginInvoke(action);
+            }
+            catch (InvalidOperationException)
+            {
+                // closed meanwhile
+            }
+        }
+
+        private void ShowResults(Int32 number, String name, List<RadioStation> stations, String error)
+        {
+            if (number != searchNumber || IsDisposed)
+                return;
+
+            if (error != null)
+            {
+                // don't leave the previous results looking like an answer:
+                loaded = new List<RadioStation>();
+                ShowHint("Search failed, try again.");
+                ApplyResults();
+                statusLabel.Text = "Search failed: " + error;
+                return;
+            }
+
+            loaded = ExactFirst(stations, name);
+            sortColumn = -1;
+
+            // the list first, so that its first row counts as selected:
+            if (loaded.Count == 0)
+            {
+                ShowHint("Nothing found.");
+                statusLabel.Text = "Nothing found.";
+            }
+            else
+            {
+                ShowHint(null);
+                statusLabel.Text = loaded.Count + " stations, most popular first. Double-click to listen.";
+            }
+
+            ApplyResults();
+        }
+
+        /// <summary>
+        /// Stations named exactly like the search first, then the others,
+        /// each in the directory order (most popular first).
+        /// </summary>
+        internal static List<RadioStation> ExactFirst(List<RadioStation> stations, String name)
+        {
+            List<RadioStation> exact = new List<RadioStation>();
+            List<RadioStation> others = new List<RadioStation>();
+            String wanted = (name ?? "").Trim();
+
+            foreach (RadioStation station in stations)
+            {
+                if (wanted.Length > 0 && String.Equals((station.Name ?? "").Trim(), wanted, StringComparison.CurrentCultureIgnoreCase))
+                    exact.Add(station);
+                else
+                    others.Add(station);
+            }
+
+            exact.AddRange(others);
+            return exact;
+        }
+
+        /// <summary>
+        /// A message in place of the list, or the list (null).
+        /// </summary>
+        private void ShowHint(String text)
+        {
+            hintLabel.Text = text ?? "";
+            hintLabel.Visible = text != null;
+            resultsListView.Visible = text == null;
+        }
+
+        ///
+        /// The list: sort, rows on demand
+        ///
+
+        private void ApplyResults()
+        {
+            List<RadioStation> list = new List<RadioStation>(loaded);
+
+            if (sortColumn >= 0)
+            {
+                // stable, so that equal ones keep the search order:
+                Dictionary<RadioStation, Int32> rank = new Dictionary<RadioStation, Int32>();
+                for (Int32 i = 0; i < loaded.Count; i++)
+                    rank[loaded[i]] = i;
+
+                Int32 column = sortColumn;
+                Int32 sign = sortDescending ? -1 : 1;
+                list.Sort((a, b) =>
+                {
+                    Int32 c = String.Compare(Cell(a, column), Cell(b, column), StringComparison.CurrentCultureIgnoreCase);
+                    return (c != 0) ? sign * c : rank[a] - rank[b];
+                });
+            }
+
+            shown = list;
+
+            resultsListView.BeginUpdate();
+            resultsListView.SelectedIndices.Clear();
+            resultsListView.VirtualListSize = shown.Count;
+            resultsListView.EndUpdate();
+            resultsListView.Invalidate();
+
+            if (shown.Count > 0)
+            {
+                resultsListView.SelectedIndices.Add(0);
+                resultsListView.EnsureVisible(0);
+            }
+
+            UpdateButtons();
+            NowScheduleLookUp();
+        }
+
+        private static String Cell(RadioStation station, Int32 column)
+        {
+            switch (column)
+            {
+                case 0: return station.Name;
+                case 1: return station.Country ?? "";
+                default: return (station.Tags ?? "").Replace(",", ", ");
+            }
+        }
+
+        private void OnRetrieveItem(Object sender, RetrieveVirtualItemEventArgs e)
+        {
+            RadioStation station = (e.ItemIndex < shown.Count) ? shown[e.ItemIndex] : null;
+            if (station == null)
+            {
+                e.Item = new ListViewItem(new String[] { "", "", "" });
+                return;
+            }
+
+            ListViewItem item = new ListViewItem(station.Name);
+            item.SubItems.Add(Cell(station, 1));
+            item.SubItems.Add(Cell(station, 2));
+            item.ToolTipText = station.StreamUri.AbsoluteUri;
+            e.Item = item;
+        }
+
+        /// <summary>
+        /// Header clicked: sort by that column, again to reverse,
+        /// a third time back to the search order.
+        /// </summary>
+        private void OnColumnClick(Object sender, ColumnClickEventArgs e)
+        {
+            if (sortColumn != e.Column)
+            {
+                sortColumn = e.Column;
+                sortDescending = false;
+            }
+            else if (!sortDescending)
+            {
+                sortDescending = true;
+            }
+            else
+            {
+                sortColumn = -1;
+            }
+
+            ApplyResults();
+        }
+
+        ///
+        /// The selected station: format and what it plays
+        ///
+
+        private RadioStation SelectedStation
+        {
+            get
+            {
+                if (!resultsListView.Visible || resultsListView.SelectedIndices.Count == 0)
+                    return null;
+
+                Int32 index = resultsListView.SelectedIndices[0];
+                return (index < shown.Count) ? shown[index] : null;
+            }
+        }
+
+        /// <summary>
+        /// "Station · MP3 128k": the format only when the directory knows it.
+        /// </summary>
+        private static String Describe(RadioStation station)
+        {
+            String format = station.Format;
+            return String.IsNullOrEmpty(format) ? station.Name : (station.Name + "  ·  " + format);
+        }
 
         private void NowScheduleLookUp()
         {
@@ -327,7 +648,7 @@ namespace GaGa.Search
             nowTimer.Stop();
 
             RadioStation station = SelectedStation;
-            nowLabel.Text = (station == null) ? "" : ("Now on " + station.Name + ": ...");
+            nowLabel.Text = (station == null) ? "" : (Describe(station) + "  ·  now playing: ...");
 
             if (station != null)
                 nowTimer.Start();
@@ -346,7 +667,7 @@ namespace GaGa.Search
 
             Int32 number = nowNumber;
             Uri uri = station.StreamUri;
-            String name = station.Name;
+            String described = Describe(station);
 
             ThreadPool.QueueUserWorkItem(state =>
             {
@@ -382,349 +703,52 @@ namespace GaGa.Search
                 {
                     // dead station, timeout: just no title
                 }
-
-                try
+                finally
                 {
-                    if (!IsDisposed)
-                        BeginInvoke(new Action(() =>
-                        {
-                            if (number != nowNumber)
-                                return;
+                    // the relay is gone, nothing sets it any more:
+                    got.Close();
+                }
 
-                            nowLabel.Text = (title != null)
-                                ? ("Now on " + name + ":  " + title)
-                                : (name + " doesn't say what it plays.");
-                        }));
-                }
-                catch (InvalidOperationException)
+                OnUiThread(() =>
                 {
-                    // closed meanwhile
-                }
+                    if (number != nowNumber)
+                        return;
+
+                    nowLabel.Text = described + "  ·  " + ((title != null) ? ("now playing: " + title) : "doesn't say what it plays");
+                });
             });
         }
 
-        private RadioStation SelectedStation
+        private Boolean SelectedIsFavorite(RadioStation station)
         {
-            get
+            try
             {
-                if (resultsListView.SelectedIndices.Count == 0)
-                    return null;
-
-                Int32 index = resultsListView.SelectedIndices[0];
-                return (index < shown.Count) ? shown[index] : null;
+                return station != null && StreamsFileWriter.ContainsInSection(streamsFilepath, FavoritesSection, station.StreamUri);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
         private void UpdateButtons()
         {
-            Boolean selected = SelectedStation != null;
-            playButton.Enabled = selected;
+            RadioStation station = SelectedStation;
+            Boolean selected = station != null;
+            listenButton.Enabled = selected;
             addButton.Enabled = selected;
-        }
+            favoriteButton.Enabled = selected;
 
-        ///
-        /// Searching
-        ///
-
-        private Int32 Mode
-        {
-            get { return fieldComboBox.SelectedIndex; }
-        }
-
-        /// <summary>
-        /// The "by" box changed: a country list instead of the query box when browsing.
-        /// </summary>
-        private void ModeChanged()
-        {
-            LastMode = Mode;
-            Boolean browsing = Mode == ModeBrowseCountry;
-
-            countryComboBox.Visible = browsing;
-            queryTextBox.Visible = !browsing;
-            searchButton.Text = (Mode == ModeName || Mode == ModeGenre || Mode == ModeCountry) ? "&Search" : "&Load";
-
-            if (browsing)
-            {
-                if (countryComboBox.Items.Count == 0)
-                    LoadCountries();
-                else
-                    countryComboBox.Focus();
-            }
-            else
-            {
-                queryTextBox.Focus();
-            }
-        }
-
-        private void LoadCountries()
-        {
-            statusLabel.Text = "Getting the list of countries...";
-
-            ThreadPool.QueueUserWorkItem(state =>
-            {
-                List<RadioBrowser.Country> list = null;
-                String error = null;
-                try
-                {
-                    list = RadioBrowser.Countries();
-                }
-                catch (Exception exception)
-                {
-                    error = exception.Message;
-                }
-
-                OnUiThread(() =>
-                {
-                    if (error != null)
-                    {
-                        statusLabel.Text = "Unable to get the countries: " + error;
-                        return;
-                    }
-
-                    countryComboBox.BeginUpdate();
-                    countryComboBox.Items.Clear();
-                    foreach (RadioBrowser.Country country in list)
-                    {
-                        countryComboBox.Items.Add(country);
-                        if (country.Code == LastCountry)
-                            countryComboBox.SelectedItem = country;
-                    }
-                    countryComboBox.EndUpdate();
-
-                    statusLabel.Text = "Pick a country to see all its stations (type its first letters to jump).";
-                    countryComboBox.Focus();
-                });
-            });
-        }
-
-        private void OnUiThread(Action action)
-        {
-            try
-            {
-                if (!IsDisposed)
-                    BeginInvoke(action);
-            }
-            catch (InvalidOperationException)
-            {
-                // closed meanwhile
-            }
-        }
-
-        private void OnSearchClick(Object sender, EventArgs e)
-        {
-            if (Mode == ModeBrowseCountry)
-            {
-                RadioBrowser.Country country = countryComboBox.SelectedItem as RadioBrowser.Country;
-                if (country == null)
-                {
-                    statusLabel.Text = "Pick a country first.";
-                    return;
-                }
-
-                LastCountry = country.Code;
-                String code = country.Code;
-                Load("Loading the stations of " + country.Name + "...", () => RadioBrowser.ByCountry(code), null);
-                return;
-            }
-
-            String term = queryTextBox.Text.Trim();
-            if (term.Length == 0)
-            {
-                statusLabel.Text = "Type a station name, a genre (rock, jazz...) or a country.";
-                queryTextBox.Focus();
-                return;
-            }
-
-            RadioSearchField field = (Mode == ModeGenre) ? RadioSearchField.Tag
-                                   : (Mode == ModeCountry) ? RadioSearchField.Country
-                                   : RadioSearchField.Name;
-
-            Load("Searching...", () => RadioBrowser.Search(field, term), null);
-        }
-
-        /// <summary>
-        /// Fetch stations in the background, then show them.
-        /// </summary>
-        private void Load(String status, Func<List<RadioStation>> fetch, Func<String> note)
-        {
-            Int32 number = ++searchNumber;
-            statusLabel.Text = status;
-            searchButton.Enabled = false;
-            UseWaitCursor = true;
-
-            ThreadPool.QueueUserWorkItem(state =>
-            {
-                List<RadioStation> stations = null;
-                String error = null;
-                try
-                {
-                    stations = fetch();
-                }
-                catch (Exception exception)
-                {
-                    error = exception.Message;
-                }
-
-                String extra = (error == null && note != null) ? note() : "";
-                OnUiThread(() => ShowResults(number, stations, error, extra));
-            });
-        }
-
-        private void ShowResults(Int32 number, List<RadioStation> stations, String error, String extra)
-        {
-            if (number != searchNumber || IsDisposed)
-                return;
-
-            searchButton.Enabled = true;
-            UseWaitCursor = false;
-
-            if (error != null)
-            {
-                statusLabel.Text = "Search failed: " + error;
-                return;
-            }
-
-            loaded = stations;
-            sortColumn = -1;
-            loadedNote = extra;
-            ApplyFilter();
-
-            if (shown.Count > 0)
-                resultsListView.Focus();
-        }
-
-        private String loadedNote = "";
-
-        ///
-        /// The list: filter, sort, rows on demand
-        ///
-
-        /// <summary>
-        /// Show the loaded stations that match the filter: any part of the
-        /// name, genres or country, ignoring case.
-        /// </summary>
-        private void ApplyFilter()
-        {
-            String filter = filterTextBox.Text.Trim();
-
-            List<RadioStation> list;
-            if (filter.Length == 0)
-            {
-                list = new List<RadioStation>(loaded);
-            }
-            else
-            {
-                list = new List<RadioStation>();
-                foreach (RadioStation station in loaded)
-                {
-                    if (Contains(station.Name, filter) || Contains(station.Tags, filter) || Contains(station.Country, filter))
-                        list.Add(station);
-                }
-            }
-
-            if (sortColumn >= 0)
-            {
-                // stable, so that equal ones stay most popular first:
-                List<RadioStation> order = new List<RadioStation>(list);
-                Dictionary<RadioStation, Int32> rank = new Dictionary<RadioStation, Int32>();
-                for (Int32 i = 0; i < order.Count; i++)
-                    rank[order[i]] = i;
-
-                Int32 column = sortColumn;
-                Int32 sign = sortDescending ? -1 : 1;
-                list.Sort((a, b) =>
-                {
-                    Int32 c = String.Compare(Cell(a, column), Cell(b, column), StringComparison.CurrentCultureIgnoreCase);
-                    return (c != 0) ? sign * c : rank[a] - rank[b];
-                });
-            }
-
-            shown = list;
-
-            resultsListView.BeginUpdate();
-            resultsListView.SelectedIndices.Clear();
-            resultsListView.VirtualListSize = shown.Count;
-            resultsListView.EndUpdate();
-            resultsListView.Invalidate();
-
-            if (shown.Count > 0)
-            {
-                resultsListView.SelectedIndices.Add(0);
-                resultsListView.EnsureVisible(0);
-            }
-
-            if (loaded.Count == 0)
-                statusLabel.Text = "Nothing found." + loadedNote;
-            else if (filter.Length == 0)
-                statusLabel.Text = loaded.Count + " stations, most popular first. Double-click to listen." + loadedNote;
-            else
-                statusLabel.Text = shown.Count + " of " + loaded.Count + " stations match \"" + filter + "\".";
-
-            UpdateButtons();
-            NowScheduleLookUp();
-        }
-
-        private static Boolean Contains(String text, String part)
-        {
-            return text != null && text.IndexOf(part, StringComparison.CurrentCultureIgnoreCase) >= 0;
-        }
-
-        private static String Cell(RadioStation station, Int32 column)
-        {
-            switch (column)
-            {
-                case 0: return station.Name;
-                case 1: return station.Country ?? "";
-                case 2: return station.Format;
-                default: return (station.Tags ?? "").Replace(",", ", ");
-            }
-        }
-
-        private void OnRetrieveItem(Object sender, RetrieveVirtualItemEventArgs e)
-        {
-            RadioStation station = (e.ItemIndex < shown.Count) ? shown[e.ItemIndex] : null;
-            if (station == null)
-            {
-                e.Item = new ListViewItem(new String[] { "", "", "", "" });
-                return;
-            }
-
-            ListViewItem item = new ListViewItem(station.Name);
-            item.SubItems.Add(Cell(station, 1));
-            item.SubItems.Add(Cell(station, 2));
-            item.SubItems.Add(Cell(station, 3));
-            item.ToolTipText = station.StreamUri.AbsoluteUri;
-            e.Item = item;
-        }
-
-        /// <summary>
-        /// Header clicked: sort by that column, again to reverse,
-        /// a third time back to most popular first.
-        /// </summary>
-        private void OnColumnClick(Object sender, ColumnClickEventArgs e)
-        {
-            if (sortColumn != e.Column)
-            {
-                sortColumn = e.Column;
-                sortDescending = false;
-            }
-            else if (!sortDescending)
-            {
-                sortDescending = true;
-            }
-            else
-            {
-                sortColumn = -1;
-            }
-
-            ApplyFilter();
+            Boolean favorite = SelectedIsFavorite(station);
+            favoriteButton.Text = favorite ? "★ Remove from favorites" : "☆ Add to favorites";
+            favoriteButton.AccessibleName = favorite ? "Remove from favorites" : "Add to favorites";
         }
 
         ///
         /// Actions
         ///
 
-        private void OnPlayClick(Object sender, EventArgs e)
+        private void OnListenClick(Object sender, EventArgs e)
         {
             RadioStation station = SelectedStation;
             if (station == null)
@@ -736,6 +760,37 @@ namespace GaGa.Search
 
             RadioBrowser.CountClick(station.Uuid);
             statusLabel.Text = "Playing " + station.Name + ".";
+        }
+
+        /// <summary>
+        /// Into Favorites (or out of it): the tray menu shows it the next time
+        /// it opens. What plays doesn't change.
+        /// </summary>
+        private void OnFavoriteClick(Object sender, EventArgs e)
+        {
+            RadioStation station = SelectedStation;
+            if (station == null)
+                return;
+
+            try
+            {
+                if (SelectedIsFavorite(station))
+                {
+                    StreamsFileWriter.RemoveStream(streamsFilepath, FavoritesSection, station.StreamUri);
+                    statusLabel.Text = "Removed " + station.Name + " from Favorites.";
+                }
+                else
+                {
+                    StreamsFileWriter.AddStream(streamsFilepath, FavoritesSection, station.Name, station.StreamUri, true);
+                    statusLabel.Text = "Added " + station.Name + " to Favorites in the tray menu.";
+                }
+            }
+            catch (Exception exception)
+            {
+                statusLabel.Text = "Unable to update the streams file: " + exception.Message;
+            }
+
+            UpdateButtons();
         }
 
         private void OnAddClick(Object sender, EventArgs e)

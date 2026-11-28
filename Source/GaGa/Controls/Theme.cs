@@ -141,6 +141,42 @@ namespace GaGa.Controls
             list.Invalidate();
         }
 
+        private static void OnThemedHandleCreated(Object sender, EventArgs e)
+        {
+            ApplyNativeTheme((Control) sender);
+        }
+
+        /// <summary>
+        /// A drop-down list paints itself white whatever BackColor says,
+        /// so in dark mode its box and items are drawn here.
+        /// </summary>
+        private static void ApplyComboBox(ComboBox combo, Boolean dark)
+        {
+            combo.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
+            combo.DrawItem -= OnDrawComboItem;
+            combo.DrawItem += OnDrawComboItem;
+            combo.DrawMode = dark ? DrawMode.OwnerDrawFixed : DrawMode.Normal;
+            combo.Invalidate();
+        }
+
+        private static void OnDrawComboItem(Object sender, DrawItemEventArgs e)
+        {
+            ComboBox combo = (ComboBox) sender;
+            Boolean selected = (e.State & DrawItemState.Selected) != 0;
+            Color back = selected ? SystemColors.Highlight : combo.BackColor;
+            Color fore = selected ? SystemColors.HighlightText : combo.ForeColor;
+
+            using (SolidBrush brush = new SolidBrush(back))
+                e.Graphics.FillRectangle(brush, e.Bounds);
+
+            if (e.Index >= 0)
+            {
+                Rectangle text = new Rectangle(e.Bounds.X + 2, e.Bounds.Y, e.Bounds.Width - 2, e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, combo.GetItemText(combo.Items[e.Index]), e.Font, text, fore,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+
         private static void OnDrawColumnHeader(Object sender, DrawListViewColumnHeaderEventArgs e)
         {
             using (SolidBrush back = new SolidBrush(DarkBack))
@@ -178,14 +214,18 @@ namespace GaGa.Controls
                 if (control is TextBox)
                     ((TextBox) control).BorderStyle = dark ? BorderStyle.FixedSingle : BorderStyle.Fixed3D;
                 if (control is ComboBox)
-                    ((ComboBox) control).FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
+                    ApplyComboBox((ComboBox) control, dark);
                 if (control is ListView)
                     ApplyListView((ListView) control, dark);
 
                 if (control.IsHandleCreated)
                     ApplyNativeTheme(control);
                 else
-                    control.HandleCreated += (s, e) => ApplyNativeTheme((Control) s);
+                {
+                    // once, however many times the colors are applied before:
+                    control.HandleCreated -= OnThemedHandleCreated;
+                    control.HandleCreated += OnThemedHandleCreated;
+                }
             }
             else if (control is Button)
             {

@@ -177,6 +177,7 @@ namespace GaGa.NotifyIconPlayer
 
             isIdle = false;
             UpdateIcon();
+            OnStateChanged();
         }
 
         /// <summary>
@@ -200,6 +201,18 @@ namespace GaGa.NotifyIconPlayer
         /// track playing on the current stream changes.
         /// </summary>
         public event EventHandler TitleChanged;
+
+        /// <summary>
+        /// Raised (on the UI thread) when playing starts or stops.
+        /// </summary>
+        public event EventHandler StateChanged;
+
+        private void OnStateChanged()
+        {
+            EventHandler handler = StateChanged;
+            if (handler != null)
+                handler(this, EventArgs.Empty);
+        }
 
         /// <summary>
         /// Title of the track playing on the current stream,
@@ -266,6 +279,7 @@ namespace GaGa.NotifyIconPlayer
             isIdle = true;
             UpdateIcon();
             SetTitle(null);
+            OnStateChanged();
         }
 
         /// <summary>

@@ -26,26 +26,12 @@ namespace GaGa
         /// </summary>
         private void MenuUpdateStates()
         {
-            PlayerStream current = player.Source;
-
-            Boolean favorite = false;
-            try
-            {
-                favorite = current != null && StreamsFileWriter.ContainsInSection(streamsFilepath, FavoritesSection, current.Uri);
-            }
-            catch (Exception)
-            {
-            }
-
-            favoriteItem.Enabled = current != null;
-            favoriteItem.Checked = favorite;
-            favoriteItem.Text = favorite ? "Remove from &favorites" : "Add to &favorites";
-
             Boolean recording = player.IsRecording;
             recordToggleItem.Enabled = recording || player.CanRecord;
             recordToggleItem.Checked = recording;
             recordToggleItem.Text = recording ? "&Recording (click to stop)" : "&Record this station";
-            recordMenuItem.Checked = recording;
+            // no checkmarks in the main menu, say it in the text:
+            recordMenuItem.Text = recording ? "Recording (on)" : "Recording";
             recordOpenFolderItem.Enabled = Directory.Exists(recordingsFolder);
 
             optionsStartWithWindowsItem.Checked = Autostart.IsEnabled;
@@ -56,21 +42,15 @@ namespace GaGa
         ///
 
         /// <summary>
-        /// Colors that the renderer doesn't paint itself: the trackbars
-        /// in the audio menu, the theme checkmarks and the search window.
+        /// Colors that the renderer doesn't paint itself: the player block
+        /// on top of the menu, the theme checkmarks and the search window.
         /// </summary>
         private void ThemeUpdate()
         {
             Color back = toolStripRenderer.ColorTable.ToolStripDropDownBackground;
             Color fore = Theme.IsDark ? Theme.DarkText : SystemColors.ControlText;
 
-            foreach (ToolStripLabeledTrackBar bar in new ToolStripLabeledTrackBar[] { volumeTrackBar })
-            {
-                bar.BackColor = back;
-                bar.Label.BackColor = back;
-                bar.Label.ForeColor = fore;
-                bar.TrackBar.BackColor = back;
-            }
+            playerPanel.ApplyTheme(back, fore);
 
             for (Int32 i = 0; i < optionsThemeItems.Length; i++)
                 optionsThemeItems[i].Checked = (Int32) Theme.Mode == i;
@@ -94,9 +74,9 @@ namespace GaGa
         ///
 
         /// <summary>
-        /// Add the current station to the favorites section of the streams file
-        /// (on top of the menu), or remove it from there. The station may also be
-        /// in other sections. The menu picks it up on its own (the file is reloaded on changes).
+        /// Star clicked: add the current station to the favorites section of the
+        /// streams file, or remove it from there. The station may also be in other
+        /// sections. The open menu is rebuilt right away, so Favorites shows it.
         /// </summary>
         private void OnFavoriteItemClick(Object sender, EventArgs e)
         {
@@ -113,8 +93,27 @@ namespace GaGa
             }
             catch (Exception exception)
             {
-                MessageBox.Show(exception.Message, "Unable to add to favorites");
+                MessageBox.Show(exception.Message, "Unable to change favorites");
             }
+
+            MenuReloadNow();
+        }
+
+        /// <summary>
+        /// The streams file changed under the open menu: show it now.
+        /// </summary>
+        private void MenuReloadNow()
+        {
+            ContextMenuStrip menu = notifyIcon.ContextMenuStrip;
+            menu.SuspendLayout();
+
+            if (streamsFileLoader.MustReload())
+                MenuUpdate();
+
+            MenuMarkCurrentStream();
+            PlayerPanelUpdate();
+            menu.ResumeLayout();
+            PlayerPanelFitWidth();
         }
 
         ///

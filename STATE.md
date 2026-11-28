@@ -5,8 +5,16 @@
 - macOS: Swift/AppKit порт, `macOS/`.
 
 ## Версия
-- 2026.11.20 (текущая): один экземпляр на пользователя (Mutex в `Program.cs`). Повод — у Игоря два пункта автозагрузки, и обе GaGa обновлялись одновременно.
+- 2026.11.20 (текущая выпущенная): один экземпляр на пользователя (Mutex в `Program.cs`). Повод — у Игоря два пункта автозагрузки, и обе GaGa обновлялись одновременно.
 - 2026.11.17: Ogg Vorbis/Opus через декодирование в WAV (NVorbis + Concentus вшиты в exe).
+- Не выпущено (коммит в `fork-master`, 28.11): новое меню и окно поиска по ТЗ Игоря, см. ниже.
+
+## Новое меню и поиск (28.11, по ТЗ Игоря)
+- Сверху меню блок плеера `Controls/PlayerPanel.cs` (ToolStripControlHost): ▶/■, станция (жирным) и трек с многоточием, наведение показывает трек целиком, клик копирует его, ☆/★ добавляет станцию в Favorites или убирает её, Mute/Unmute + громкость + %. Клавиши при открытом меню: Ctrl+P, Ctrl+M, Ctrl+F, Ctrl+C, Ctrl+Plus/Minus.
+- Порядок меню: Favorites → группы из Streams.ini → Recent → Search… → Track history / Recording / Sleep timer → Options / Exit. «Edit streams file…» стоит в конце единственной группы пользователя (группа определяется по структуре, а не по имени). Если групп несколько, их нет или файл не читается — пункт в главном меню.
+- Поиск (`Search/SearchDialog.cs`): поле имени, фильтры Country и Genre, пауза набора 450 мс, Enter ищет сразу, точное совпадение имени первым, «☆ Add to favorites» рядом с Listen. Лимит выдачи: 500 по имени, 10000 при просмотре страны или жанра.
+- Размер exe: 571 392 → 579 072 байт (+7 680), обе версии собраны build.cmd.
+- Проверка: стенд `Documentation/menu-redesign/Harness.cs` (+ build.cmd рядом; в `.git/info/exclude`) — сценарии menu-light, menu-dark, renamed, groups, nofav, badfile, rootstation, search [dark]. Скриншоты лежат в `Documentation/menu-redesign/screens/`, макеты Игоря — там же. Мышью и на реальном трее не проверялось.
 
 ## Сборка и выпуск
 - Сборка: `powershell -NoProfile -Command "& cmd.exe /c E:\Radio\GaGa\build.cmd [outdir]"` (csc из .NET 4, без VS).
@@ -18,18 +26,21 @@
   5. `gh release create <ver> --repo Solomag/GaGa`;
   6. скопировать exe в `Build\GaGa.exe`.
 - Схема версий: дата (2026.11.17).
+- Исходники хранятся с CRLF (autocrlf=true). Edit/sed иногда оставляют LF — перед коммитом проверь `git diff --stat` (вся строка файла в диффе = сломанные концы строк).
 
 ## Ключевые места
 - `NotifyIconPlayer/HttpsRelay.cs`: локальный relay для https, ICY, HLS, Ogg FLAC→FLAC (`OggFlacRemuxer`), Vorbis/Opus→WAV (`OggDecoder`), запись (`StreamRecorder`).
 - `Program.cs`: загрузка вшитых DLL (AssemblyResolve), single-instance Mutex.
 - `Updater.cs`: проверка релизов GitHub, замена exe (.old/.new), перезапуск.
-- `Search/`: окно поиска radio-browser (просмотр страны, фильтр, сортировка).
+- `Search/`: окно поиска radio-browser.
 
 ## Решения пользователя
 - Отвечать по-русски. Push, релиз и публикация — только с явного «да».
 - В git-коммитах noreply-почта, не личная.
 - Режим «весь каталог» (61 МБ) отброшен, оставлен просмотр по стране.
+- 28.11: в SOLO на /mp3 нет названий треков, потому что сервер не шлёт ICY (`send_icy_metadata=false` в `E:\Radio\radio.liq`). Пользователь выбрал чинить на сервере (сессия Радио Solo_mag); в GaGa ничего не меняем. В /flac названия есть, и GaGa их показывает.
 
 ## Открыто
+- Новое меню: push/релиз и сообщение Игорю — ждут «да» пользователя.
 - Откуда у Игоря второй пункт автозагрузки GaGa — не выяснено (GaGa пишет только `HKCU\...\Run\GaGa`). Возможно, ярлык в папке «Автозагрузка».
-- macOS-сборка на реальном Mac не проверялась.
+- macOS-сборка на реальном Mac не проверялась (новое меню и поиск сделаны только для Windows).

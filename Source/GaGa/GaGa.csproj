@@ -60,9 +60,9 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Assembly\AssemblyInfo.cs" />
+    <Compile Include="Controls\PlayerPanel.cs" />
     <Compile Include="Controls\Theme.cs" />
     <Compile Include="Controls\ToolStripAeroRenderer.cs" />
-    <Compile Include="Controls\ToolStripLabeledTrackBar.cs" />
     <Compile Include="Controls\TrayIconWheel.cs" />
     <Compile Include="Controls\Util.cs" />
     <Compile Include="Libraries\LowKey\LowKey.cs" />

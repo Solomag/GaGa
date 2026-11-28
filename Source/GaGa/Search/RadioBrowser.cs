@@ -81,16 +81,6 @@ namespace GaGa.Search
     }
 
     /// <summary>
-    /// What to search by.
-    /// </summary>
-    internal enum RadioSearchField
-    {
-        Name,
-        Tag,
-        Country,
-    }
-
-    /// <summary>
     /// Minimal client for the radio-browser.info API (https://api.radio-browser.info),
     /// a free, community-maintained directory of internet radio stations.
     /// </summary>
@@ -198,43 +188,69 @@ namespace GaGa.Search
         }
 
         /// <summary>
-        /// Search the directory. Most popular stations first, broken ones left out.
-        /// HLS stations are kept: the relay turns them into a plain stream.
-        /// Blocking: call from a background thread.
+        /// The most stations one search returns: by name, or browsing.
         /// </summary>
-        public static List<RadioStation> Search(RadioSearchField field, String term)
-        {
-            String parameter;
-            switch (field)
-            {
-                case RadioSearchField.Tag:
-                    parameter = "tag";
-                    break;
-                case RadioSearchField.Country:
-                    // two letters: country code ("DE"), otherwise part of the name:
-                    parameter = (term.Trim().Length == 2) ? "countrycode" : "country";
-                    break;
-                default:
-                    parameter = "name";
-                    break;
-            }
+        public const Int32 NameLimit = 500;
+        public const Int32 BrowseLimit = 10000;
 
-            String query = "/json/stations/search?" + parameter + "=" + Uri.EscapeDataString(term.Trim())
-                         + "&hidebroken=true&order=clickcount&reverse=true&limit=500";
+        /// <summary>
+        /// Search by any mix of name (part of it), country (two-letter code)
+        /// and genre (a tag, exactly). Empty ones are left out.
+        /// Most popular first, up to NameLimit / BrowseLimit. Blocking: call from a background thread.
+        /// </summary>
+        public static List<RadioStation> Search(String name, String countryCode, String tag)
+        {
+            // browsing a whole country (or genre) lists all of it, as before;
+            // a name (asked again at each typing pause) the most popular ones:
+            Int32 limit = String.IsNullOrEmpty(name) ? BrowseLimit : NameLimit;
+            String query = "/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=" + limit;
+            if (!String.IsNullOrEmpty(name))
+                query += "&name=" + Uri.EscapeDataString(name.Trim());
+            if (!String.IsNullOrEmpty(countryCode))
+                query += "&countrycode=" + Uri.EscapeDataString(countryCode);
+            if (!String.IsNullOrEmpty(tag))
+                query += "&tag=" + Uri.EscapeDataString(tag) + "&tagExact=true";
 
             return Playable(WithMirrors(server => GetJson<List<RadioStation>>(new Uri("https://" + server + query), 20000)));
         }
 
+        [DataContract]
+        internal class Tag
+        {
+            [DataMember(Name = "name")] public String Name;
+            [DataMember(Name = "stationcount")] public Int32 StationCount;
+
+            public override String ToString()
+            {
+                return Name;
+            }
+        }
+
+        private static List<Tag> tags;
+
         /// <summary>
-        /// Every station of a country (two-letter code), most popular first.
+        /// The most used genres (tags), by name (asked once per run).
         /// Blocking: call from a background thread.
         /// </summary>
-        public static List<RadioStation> ByCountry(String code)
+        public static List<Tag> Tags()
         {
-            String query = "/json/stations/search?countrycode=" + Uri.EscapeDataString(code)
-                         + "&hidebroken=true&order=clickcount&reverse=true&limit=10000";
+            List<Tag> cached = tags;
+            if (cached != null)
+                return cached;
 
-            return Playable(WithMirrors(server => GetJson<List<RadioStation>>(new Uri("https://" + server + query), 30000)));
+            List<Tag> list = WithMirrors(server => GetJson<List<Tag>>(
+                new Uri("https://" + server + "/json/tags?hidebroken=true&order=stationcount&reverse=true&limit=300"), 20000));
+
+            List<Tag> result = new List<Tag>();
+            foreach (Tag tag in list)
+            {
+                if (!String.IsNullOrEmpty(tag.Name) && tag.Name.Trim().Length > 1 && tag.StationCount > 0)
+                    result.Add(tag);
+            }
+
+            result.Sort((a, b) => String.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+            tags = result;
+            return result;
         }
 
         [DataContract]
