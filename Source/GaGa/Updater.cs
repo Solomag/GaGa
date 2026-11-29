@@ -27,6 +27,11 @@ namespace GaGa
         private const String AssetName = "GaGa.exe";
         private const String UserAgent = "GaGa updater";
 
+        /// <summary>
+        /// Where people can download GaGa themselves.
+        /// </summary>
+        public const String ReleasesUrl = "https://github.com/Solomag/GaGa/releases/latest";
+
         // fields filled in by DataContractJsonSerializer:
 #pragma warning disable 0649
 

@@ -237,7 +237,10 @@ namespace GaGa
                     String reason = Updater.IsNetworkError(error)
                         ? "No connection to GitHub. Check the internet connection and try again."
                         : error.Message;
-                    MessageBox.Show("Unable to check for updates: \n" + reason, "GaGa updates");
+                    MessageBox.Show(
+                        "Unable to check for updates: \n" + reason + " \n\n" +
+                        "The latest GaGa is always here: \n" + Updater.ReleasesUrl,
+                        "GaGa updates");
                 }
                 return;
             }
@@ -273,8 +276,10 @@ namespace GaGa
                         // a dropped connection, not a broken update: offer to try again
                         String retry = String.Format(
                             "Couldn't download GaGa {0}: no connection to GitHub. \n\n" +
+                            "You can also download it yourself: \n{1} \n\n" +
                             "Check the internet connection. Try again?",
-                            update.Tag
+                            update.Tag,
+                            update.PageUrl ?? Updater.ReleasesUrl
                         );
                         if (Util.MessageBoxYesNo(retry, "GaGa update"))
                             continue;
@@ -305,7 +310,7 @@ namespace GaGa
                 "Unable to install the update: \n{0} \n\n" +
                 "You can download it from: \n{1}",
                 exception.Message,
-                update.PageUrl
+                update.PageUrl ?? Updater.ReleasesUrl
             );
             MessageBox.Show(message, "GaGa update");
         }
