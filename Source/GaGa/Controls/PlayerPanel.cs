@@ -255,6 +255,210 @@ namespace GaGa.Controls
     }
 
     /// <summary>
+    /// The volume slider: a thin line, filled up to the value, and a round
+    /// thumb that reaches both ends (0 at the left edge, 100 at the right).
+    /// Drawn here, so it looks the same in both themes, without the frame
+    /// and the inner box of the native TrackBar.
+    /// </summary>
+    [System.ComponentModel.DesignerCategory("")]
+    internal class VolumeSlider : Control
+    {
+        private Int32 value;
+        private Boolean dragging;
+        private Int32 wheelRemainder;
+
+        public readonly Int32 Minimum = 0;
+        public readonly Int32 Maximum = 100;
+
+        /// <summary>
+        /// Raised when the value changes, by the user or in code.
+        /// </summary>
+        public event EventHandler ValueChanged;
+
+        public VolumeSlider()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                   | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            AccessibleRole = AccessibleRole.Slider;
+        }
+
+        public Int32 Value
+        {
+            get { return value; }
+            set
+            {
+                Int32 clamped = Math.Max(Minimum, Math.Min(Maximum, value));
+                if (clamped == this.value)
+                    return;
+
+                this.value = clamped;
+                Invalidate();
+                AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
+
+                EventHandler handler = ValueChanged;
+                if (handler != null)
+                    handler(this, EventArgs.Empty);
+            }
+        }
+
+        private Single Radius(Single scale)
+        {
+            return Math.Max(2f, Math.Min(7f * scale, Height / 2f - 1));
+        }
+
+        /// <summary>
+        /// The value under a point, from the thumb's left to right end.
+        /// </summary>
+        private Int32 ValueAt(Int32 x)
+        {
+            Single scale;
+            using (Graphics g = CreateGraphics())
+                scale = g.DpiX / 96f;
+
+            Single radius = Radius(scale);
+            Single span = Width - 2 * radius;
+            if (span <= 0)
+                return Minimum;
+
+            Double ratio = (x - radius) / span;
+            return (Int32) Math.Round(Minimum + Math.Max(0, Math.Min(1, ratio)) * (Maximum - Minimum));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                // like the TrackBar: a click gives it the arrow keys
+                Focus();
+                dragging = true;
+                Capture = true;
+                Value = ValueAt(e.X);
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (dragging)
+                Value = ValueAt(e.X);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                dragging = false;
+                Capture = false;
+            }
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            dragging = false;
+            base.OnMouseCaptureChanged(e);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            // touchpads send small steps: add them up to whole notches
+            wheelRemainder += e.Delta;
+            Int32 notches = wheelRemainder / 120;
+            wheelRemainder -= notches * 120;
+            Value += notches * 5;
+        }
+
+        protected override Boolean IsInputKey(Keys keyData)
+        {
+            switch (keyData & Keys.KeyCode)
+            {
+                case Keys.Left:
+                case Keys.Right:
+                case Keys.Up:
+                case Keys.Down:
+                    return true;
+            }
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            switch (e.KeyCode)
+            {
+                case Keys.Left: case Keys.Down: Value -= 1; break;
+                case Keys.Right: case Keys.Up: Value += 1; break;
+                case Keys.PageDown: Value -= 10; break;
+                case Keys.PageUp: Value += 10; break;
+                case Keys.Home: Value = Minimum; break;
+                case Keys.End: Value = Maximum; break;
+                default: return;
+            }
+            e.Handled = true;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(BackColor);
+
+            Single scale = g.DpiX / 96f;
+            Single radius = Radius(scale);
+            Single line = Math.Max(2f, (Single) Math.Round(4f * scale));
+            Single cy = Height / 2f;
+            Single left = radius;
+            Single right = Width - radius;
+            Single x = left + (right - left) * (value - Minimum) / (Single) (Maximum - Minimum);
+
+            Boolean dark = Theme.IsDark;
+            Color empty = dark ? Color.FromArgb(95, 95, 95) : Color.FromArgb(190, 190, 190);
+            Color fill = dark ? Color.FromArgb(76, 194, 255) : Color.FromArgb(0, 103, 192);
+
+            System.Drawing.Drawing2D.SmoothingMode smoothing = g.SmoothingMode;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+            using (Pen emptyPen = new Pen(empty, line))
+            using (Pen fillPen = new Pen(fill, line))
+            using (SolidBrush thumb = new SolidBrush(fill))
+            {
+                emptyPen.StartCap = emptyPen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                fillPen.StartCap = fillPen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+
+                if (right > x)
+                    g.DrawLine(emptyPen, x, cy, right, cy);
+                if (x > left)
+                    g.DrawLine(fillPen, left, cy, x, cy);
+
+                g.FillEllipse(thumb, x - radius, cy - radius, 2 * radius, 2 * radius);
+            }
+
+            g.SmoothingMode = smoothing;
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+        {
+            return new SliderAccessibleObject(this);
+        }
+
+        private class SliderAccessibleObject : ControlAccessibleObject
+        {
+            private readonly VolumeSlider slider;
+
+            public SliderAccessibleObject(VolumeSlider slider) : base(slider)
+            {
+                this.slider = slider;
+            }
+
+            public override String Value
+            {
+                get { return slider.Value + "%"; }
+            }
+        }
+    }
+
+    /// <summary>
     /// The player block on top of the tray menu:
     ///   [play/stop]  Station (bold)          [star]
     ///                Track title...
@@ -269,7 +473,7 @@ namespace GaGa.Controls
         public readonly Button MuteButton;
         public readonly EllipsisLabel StationLabel;
         public readonly EllipsisLabel TrackLabel;
-        public readonly TrackBar VolumeBar;
+        public readonly VolumeSlider VolumeBar;
         public readonly Label PercentLabel;
 
         private readonly Panel panel;
@@ -326,13 +530,7 @@ namespace GaGa.Controls
                     handler(this, e);
             };
 
-            VolumeBar = new TrackBar();
-            VolumeBar.AutoSize = false;
-            VolumeBar.TickStyle = TickStyle.None;
-            VolumeBar.Minimum = 0;
-            VolumeBar.Maximum = 100;
-            VolumeBar.SmallChange = 1;
-            VolumeBar.LargeChange = 10;
+            VolumeBar = new VolumeSlider();
             VolumeBar.TabStop = false;
             VolumeBar.AccessibleName = "Volume";
 

@@ -824,7 +824,7 @@ namespace GaGa
         /// </summary>
         private void VolumeChangeBy(Int32 percent)
         {
-            TrackBar bar = playerPanel.VolumeBar;
+            VolumeSlider bar = playerPanel.VolumeBar;
             bar.Value = Math.Max(bar.Minimum, Math.Min(bar.Maximum, bar.Value + percent));
             player.ShowVolumeIcon();
         }
