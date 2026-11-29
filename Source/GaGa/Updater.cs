@@ -10,6 +10,7 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Threading;
 using System.Windows.Forms;
 
 
@@ -190,6 +191,32 @@ namespace GaGa
         }
 
         /// <summary>
+        /// No connection to GitHub (as opposed to an error GitHub returned):
+        /// the name doesn't resolve, nothing answers, or the line drops.
+        /// </summary>
+        public static Boolean IsNetworkError(Exception e)
+        {
+            WebException web = e as WebException;
+            if (web == null)
+                return false;
+
+            switch (web.Status)
+            {
+                case WebExceptionStatus.NameResolutionFailure:
+                case WebExceptionStatus.ProxyNameResolutionFailure:
+                case WebExceptionStatus.ConnectFailure:
+                case WebExceptionStatus.ConnectionClosed:
+                case WebExceptionStatus.ReceiveFailure:
+                case WebExceptionStatus.SendFailure:
+                case WebExceptionStatus.KeepAliveFailure:
+                case WebExceptionStatus.Timeout:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
         /// Download the update next to the running exe and swap them:
         /// GaGa.exe -> GaGa.exe.old, new file -> GaGa.exe.
         /// The old file is removed on the next start. Throws on errors,
@@ -201,10 +228,24 @@ namespace GaGa
             String downloaded = exe + ".new";
             String old = exe + ".old";
 
-            using (WebClient client = new WebClient())
+            // the connection may drop for a moment (DNS, Wi-Fi): try again a few times
+            for (Int32 attempt = 1; ; attempt++)
             {
-                client.Headers[HttpRequestHeader.UserAgent] = UserAgent;
-                client.DownloadFile(update.DownloadUri, downloaded);
+                try
+                {
+                    using (WebClient client = new WebClient())
+                    {
+                        client.Headers[HttpRequestHeader.UserAgent] = UserAgent;
+                        client.DownloadFile(update.DownloadUri, downloaded);
+                    }
+                    break;
+                }
+                catch (WebException e)
+                {
+                    if (attempt >= 3 || !IsNetworkError(e))
+                        throw;
+                    Thread.Sleep(attempt * 1500);
+                }
             }
 
             // sanity check: a Windows executable, not an error page:

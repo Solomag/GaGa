@@ -233,7 +233,12 @@ namespace GaGa
             if (error != null)
             {
                 if (interactive)
-                    MessageBox.Show("Unable to check for updates: \n" + error.Message, "GaGa updates");
+                {
+                    String reason = Updater.IsNetworkError(error)
+                        ? "No connection to GitHub. Check the internet connection and try again."
+                        : error.Message;
+                    MessageBox.Show("Unable to check for updates: \n" + reason, "GaGa updates");
+                }
                 return;
             }
 
@@ -254,20 +259,31 @@ namespace GaGa
             if (!Util.MessageBoxYesNo(text, "GaGa update"))
                 return;
 
-            try
+            while (true)
             {
-                Updater.Install(update);
-            }
-            catch (Exception exception)
-            {
-                String message = String.Format(
-                    "Unable to install the update: \n{0} \n\n" +
-                    "You can download it from: \n{1}",
-                    exception.Message,
-                    update.PageUrl
-                );
-                MessageBox.Show(message, "GaGa update");
-                return;
+                try
+                {
+                    Updater.Install(update);
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    if (Updater.IsNetworkError(exception))
+                    {
+                        // a dropped connection, not a broken update: offer to try again
+                        String retry = String.Format(
+                            "Couldn't download GaGa {0}: no connection to GitHub. \n\n" +
+                            "Check the internet connection. Try again?",
+                            update.Tag
+                        );
+                        if (Util.MessageBoxYesNo(retry, "GaGa update"))
+                            continue;
+                        return;
+                    }
+
+                    UpdateInstallFailed(update, exception);
+                    return;
+                }
             }
 
             // save everything and hand over to the new exe:
@@ -281,6 +297,17 @@ namespace GaGa
             {
                 MessageBox.Show("GaGa was updated, but couldn't restart: \n" + exception.Message, "GaGa update");
             }
+        }
+
+        private static void UpdateInstallFailed(Updater.Update update, Exception exception)
+        {
+            String message = String.Format(
+                "Unable to install the update: \n{0} \n\n" +
+                "You can download it from: \n{1}",
+                exception.Message,
+                update.PageUrl
+            );
+            MessageBox.Show(message, "GaGa update");
         }
     }
 }
