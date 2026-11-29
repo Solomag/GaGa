@@ -52,6 +52,209 @@ namespace GaGa.Controls
     }
 
     /// <summary>
+    /// A button of the player block, drawn here in both themes:
+    /// the native (light) look or a flat dark one, and a quiet look
+    /// when disabled. The text "▶", "■", "☆" or "★" is drawn as a
+    /// centered shape (font glyphs sit off center), any other as text.
+    /// </summary>
+    [System.ComponentModel.DesignerCategory("")]
+    internal class PanelButton : Button
+    {
+        private Boolean hot;
+        private Boolean pressed;
+
+        public PanelButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                   | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            hot = true;
+            // back over the button while still holding it down:
+            pressed = Capture && (MouseButtons & MouseButtons.Left) != 0;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            hot = false;
+            pressed = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                pressed = true;
+                Invalidate();
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            pressed = false;
+            Invalidate();
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            // the menu may close under the mouse, with no MouseLeave:
+            hot = false;
+            pressed = false;
+            Invalidate();
+            base.OnVisibleChanged(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space)
+            {
+                pressed = true;
+                Invalidate();
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space)
+            {
+                pressed = false;
+                Invalidate();
+            }
+            base.OnKeyUp(e);
+        }
+
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            hot = false;
+            pressed = false;
+            Invalidate();
+            base.OnEnabledChanged(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Rectangle bounds = ClientRectangle;
+            Color fore;
+            // hot only while the mouse is really there:
+            Boolean hot = this.hot && bounds.Contains(PointToClient(MousePosition));
+
+            if (Theme.IsDark)
+            {
+                // disabled: the menu background with a faint outline:
+                Color back = !Enabled ? Theme.DarkBack
+                           : pressed ? Color.FromArgb(80, 80, 80)
+                           : hot ? Color.FromArgb(68, 68, 68)
+                           : Theme.DarkControl;
+                Color border = Enabled ? Theme.DarkBorder : Color.FromArgb(58, 58, 58);
+
+                using (SolidBrush brush = new SolidBrush(back))
+                    g.FillRectangle(brush, bounds);
+                using (Pen pen = new Pen(border))
+                    g.DrawRectangle(pen, 0, 0, bounds.Width - 1, bounds.Height - 1);
+
+                fore = Enabled ? Theme.DarkText : Theme.DarkDisabledText;
+            }
+            else
+            {
+                System.Windows.Forms.VisualStyles.PushButtonState state =
+                    !Enabled ? System.Windows.Forms.VisualStyles.PushButtonState.Disabled
+                  : pressed ? System.Windows.Forms.VisualStyles.PushButtonState.Pressed
+                  : hot ? System.Windows.Forms.VisualStyles.PushButtonState.Hot
+                  : System.Windows.Forms.VisualStyles.PushButtonState.Normal;
+
+                ButtonRenderer.DrawParentBackground(g, bounds, this);
+                ButtonRenderer.DrawButton(g, bounds, state);
+                fore = Enabled ? SystemColors.ControlText : SystemColors.GrayText;
+            }
+
+            if (!DrawShape(g, bounds, fore))
+            {
+                TextRenderer.DrawText(g, Text, Font, bounds, fore,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                  | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
+
+            if (Focused && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(bounds, -3, -3), fore, Color.Empty);
+        }
+
+        /// <summary>
+        /// Draw play, stop or a star, centered. False for any other text.
+        /// </summary>
+        private Boolean DrawShape(Graphics g, Rectangle bounds, Color color)
+        {
+            String text = Text;
+            if (text != "▶" && text != "■" && text != "☆" && text != "★")
+                return false;
+
+            Single scale = g.DpiX / 96f;
+            Single size = Math.Min(bounds.Width, bounds.Height) * 0.42f;
+            Single cx = bounds.Left + bounds.Width / 2f;
+            Single cy = bounds.Top + bounds.Height / 2f;
+
+            System.Drawing.Drawing2D.SmoothingMode smoothing = g.SmoothingMode;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+            using (SolidBrush brush = new SolidBrush(color))
+            using (Pen pen = new Pen(color, Math.Max(1f, 1.2f * scale)))
+            {
+                pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
+
+                if (text == "▶")
+                {
+                    // a bit right of the box center, so it looks centered:
+                    Single left = cx - size * 0.38f;
+                    g.FillPolygon(brush, new PointF[] {
+                        new PointF(left, cy - size / 2f),
+                        new PointF(left + size * 0.88f, cy),
+                        new PointF(left, cy + size / 2f),
+                    });
+                }
+                else if (text == "■")
+                {
+                    Single side = size * 0.8f;
+                    g.FillRectangle(brush, cx - side / 2f, cy - side / 2f, side, side);
+                }
+                else
+                {
+                    // five points; the top point is higher than the lower
+                    // ones are low, so shift it down to center its box:
+                    Single outer = size * 0.62f;
+                    Single inner = outer * 0.42f;
+                    Single top = (Single) (outer * (1 - Math.Cos(Math.PI / 5)) / 2);
+                    PointF[] points = new PointF[10];
+                    for (Int32 i = 0; i < 10; i++)
+                    {
+                        Double angle = -Math.PI / 2 + i * Math.PI / 5;
+                        Single radius = (i % 2 == 0) ? outer : inner;
+                        points[i] = new PointF(
+                            cx + (Single) (radius * Math.Cos(angle)),
+                            cy + top + (Single) (radius * Math.Sin(angle)));
+                    }
+
+                    if (text == "★")
+                        g.FillPolygon(brush, points);
+                    else
+                        g.DrawPolygon(pen, points);
+                }
+            }
+
+            g.SmoothingMode = smoothing;
+            return true;
+        }
+    }
+
+    /// <summary>
     /// The player block on top of the tray menu:
     ///   [play/stop]  Station (bold)          [star]
     ///                Track title...
@@ -71,7 +274,6 @@ namespace GaGa.Controls
 
         private readonly Panel panel;
         private readonly ToolTip toolTip;
-        private readonly Font symbolFont;
         private readonly Font boldFont;
         private readonly Single scale;
         private Boolean hasStation;
@@ -100,17 +302,14 @@ namespace GaGa.Controls
             Font font = SystemFonts.MenuFont ?? Control.DefaultFont;
             panel.Font = font;
             boldFont = new Font(font, FontStyle.Bold);
-            symbolFont = new Font("Segoe UI Symbol", font.SizeInPoints * 1.15f, FontStyle.Regular, GraphicsUnit.Point);
 
-            PlayButton = new Button();
-            PlayButton.Font = symbolFont;
+            PlayButton = new PanelButton();
             PlayButton.TabStop = false;
 
-            StarButton = new Button();
-            StarButton.Font = symbolFont;
+            StarButton = new PanelButton();
             StarButton.TabStop = false;
 
-            MuteButton = new Button();
+            MuteButton = new PanelButton();
             MuteButton.Text = "Mute";
             MuteButton.TabStop = false;
             MuteButton.AccessibleName = "Mute";
@@ -290,7 +489,6 @@ namespace GaGa.Controls
             if (disposing)
             {
                 toolTip.Dispose();
-                symbolFont.Dispose();
                 boldFont.Dispose();
             }
             base.Dispose(disposing);
