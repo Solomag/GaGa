@@ -219,7 +219,8 @@ GaGa is a very lightweight, simple online radio player that runs as an icon
 on the Windows tray. It's similar to [RadioTray][] for Linux. Here are two
 screenshots:
 
-![Screenshot1](Screenshot/Screenshot1.png)
+![GaGa menu, light theme](Screenshot/menu-favorites-light.png)
+![Recording, dark theme](Screenshot/menu-recording-dark.png)
 
 Left click on the icon toggles play/stop. Middle click (with the mouse wheel)
 toggles mute. Right click opens the menu with a list of streams. The icon
@@ -267,7 +268,7 @@ NoLife = http://nolife-radio.com/radio/NoLife-radio.m3u
 
 Which produces the following menu:
 
-![Screenshot2](Screenshot/Screenshot2.png)
+![Nested submenus](Screenshot/menu-nested-light.png)
 
 Scared of mistakes? Don't worry, GaGa will load an alternate menu with
 error details (including exact line) on any error. In the worst-case
