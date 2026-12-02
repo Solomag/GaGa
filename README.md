@@ -70,7 +70,7 @@ Existing `Streams.ini` and settings files keep working: just replace `GaGa.exe`.
 ## About
 
 GaGa is a very lightweight, simple online radio player that runs as an icon
-on the Windows tray. It's similar to [RadioTray][] for Linux. Here are two
+on the Windows tray. It's similar to [RadioTray][] for Linux. Here are some
 screenshots:
 
 ![GaGa menu, dark theme](Screenshot/menu-favorites-dark.png)
@@ -104,8 +104,8 @@ one by one in a GUI, GaGa uses an INI file. This file is automatically
 reloaded on changes and clicking "Edit streams file" opens it in your
 default editor for the .ini extension.
 
-Here is an example. The "Radio Reddit" submenu in the screenshot above looks
-like this in the streams file:
+Here is an example. A "Radio Reddit" submenu looks like this in the streams
+file:
 
 ```ini
 [Radio Reddit]
@@ -131,7 +131,7 @@ NoLife = http://nolife-radio.com/radio/NoLife-radio.m3u
 
 Which produces the following menu:
 
-![Screenshot2](Screenshot/Screenshot2.png)
+![Nested submenus](Screenshot/menu-nested-light.png)
 
 Scared of mistakes? Don't worry, GaGa will load an alternate menu with
 error details (including exact line) on any error. In the worst-case
