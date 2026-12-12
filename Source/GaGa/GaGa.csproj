@@ -89,6 +89,7 @@
     <Compile Include="GaGaExtras.cs" />
     <Compile Include="GaGaFeatures.cs" />
     <Compile Include="GaGaSave.cs" />
+    <Compile Include="GaGaRandom.cs" />
     <Compile Include="GaGaSettings.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Updater.cs" />
