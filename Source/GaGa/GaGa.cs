@@ -390,6 +390,8 @@ namespace GaGa
                 catch (Exception)
                 {
                     kept = null;
+                    // no copy: don't overwrite the file before Exit
+                    settingsAutoSaveStopped = true;
                 }
 
                 String text = String.Format(
