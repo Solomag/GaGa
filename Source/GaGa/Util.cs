@@ -28,10 +28,60 @@ namespace GaGa
         /// <param name="filepath">Destination path.</param>
         public static void Serialize(Object value, String filepath)
         {
+            WriteAtomic(filepath, SerializeToBytes(value));
+        }
+
+        /// <summary>
+        /// Serialize an object to memory (to compare with what was saved last).
+        /// </summary>
+        public static Byte[] SerializeToBytes(Object value)
+        {
             BinaryFormatter formatter = new BinaryFormatter();
-            using (FileStream fs = new FileStream(filepath, FileMode.OpenOrCreate, FileAccess.Write))
+            using (MemoryStream memory = new MemoryStream())
             {
-                formatter.Serialize(fs, value);
+                formatter.Serialize(memory, value);
+                return memory.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Write a file so that it is either the old or the new one, never half of it,
+        /// even when Windows shuts down or the process is killed meanwhile:
+        /// write a temporary file next to it, flush it to disk, then swap them.
+        /// </summary>
+        public static void WriteAtomic(String filepath, Byte[] data)
+        {
+            String temporary = filepath + ".tmp";
+
+            using (FileStream fs = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(data, 0, data.Length);
+                fs.Flush(true);
+            }
+
+            if (!File.Exists(filepath))
+            {
+                File.Move(temporary, filepath);
+                return;
+            }
+
+            try
+            {
+                File.Replace(temporary, filepath, null);
+            }
+            catch (Exception e)
+            {
+                if (!(e is IOException) && !(e is UnauthorizedAccessException))
+                    throw;
+
+                // some file systems (network shares, FAT) can't replace,
+                // and a read-only file can't be replaced: copy over instead
+                FileAttributes attributes = File.GetAttributes(filepath);
+                if ((attributes & FileAttributes.ReadOnly) != 0)
+                    File.SetAttributes(filepath, attributes & ~FileAttributes.ReadOnly);
+
+                File.Copy(temporary, filepath, true);
+                File.Delete(temporary);
             }
         }
 

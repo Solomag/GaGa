@@ -81,6 +81,7 @@ namespace GaGa
         // updates:
         private readonly System.Windows.Forms.Timer updateCheckTimer;
         private Boolean updateCheckRunning;
+        private Boolean updateCheckAnswerUser;
 
         /// <summary>Section of the streams file that "Add to favorites" writes to.</summary>
         private const String FavoritesSection = SearchDialog.FavoritesSection;
@@ -230,6 +231,8 @@ namespace GaGa
             optionsMenuItem.DropDownItems.Add(optionsCheckUpdatesItem);
             optionsMenuItem.DropDownItems.Add(optionsCheckUpdatesNowItem);
 
+            optionsMenuItem.DropDown.ShowItemToolTips = true;
+
             updateCheckTimer = new System.Windows.Forms.Timer(container);
             updateCheckTimer.Interval = 15000;
 
@@ -324,6 +327,16 @@ namespace GaGa
             {
                 updateCheckTimer.Start();
             }
+
+            // unticked before the check ran: no check
+            optionsCheckUpdatesItem.CheckedChanged += (s, args) =>
+            {
+                if (!optionsCheckUpdatesItem.Checked)
+                    updateCheckTimer.Stop();
+            };
+
+            // from now on, every change is saved right away:
+            SettingsAutoSaveInit();
         }
 
         ///
@@ -367,15 +380,29 @@ namespace GaGa
             }
             catch (Exception exception)
             {
+                // settings are saved within seconds now: keep the unreadable
+                // file aside instead of overwriting it with the defaults
+                String kept = settingsFilepath + ".bad";
+                try
+                {
+                    File.Copy(settingsFilepath, kept, true);
+                }
+                catch (Exception)
+                {
+                    kept = null;
+                }
+
                 String text = String.Format(
                     "Unable to load settings: \n" +
                     "{0} \n\n" +
                     "This usually means that the file is corrupt, empty \n" +
                     "or incompatible with the current GaGa version. \n\n" +
                     "Exception message: \n" +
-                    "{1} \n",
+                    "{1} \n" +
+                    "{2}",
                     settingsFilepath,
-                    exception.Message
+                    exception.Message,
+                    (kept == null) ? "" : "\nA copy of it was kept as: \n" + kept + " \n"
                 );
 
                 String caption = "Error loading settings file";
@@ -1116,26 +1143,16 @@ namespace GaGa
         /// </summary>
         private void Exit()
         {
+            // the station that was playing stays the last one:
+            // stopping must not be what gets saved
+            SettingsAutoSaveStop();
+            updateCheckTimer.Stop();
             player.Stop();
 
             if (trayIconWheel != null)
                 trayIconWheel.Dispose();
 
-            settings.LastVolumePercent = playerPanel.VolumeBar.Value;
-            settings.LastVolumeTrackBarValue = (playerPanel.VolumeBar.Value + 2) / 5;
-            settings.LastPlayerStream = player.Source;
-            settings.OptionsEnableAutoPlayChecked = optionsEnableAutoPlayItem.Checked;
-            settings.OptionsEnableMultimediaKeysChecked = optionsEnableMultimediaKeysItem.Checked;
-            settings.OptionsEnableTrackNotificationsChecked = optionsEnableTrackNotificationsItem.Checked;
-            settings.OptionsCheckForUpdatesChecked = optionsCheckUpdatesItem.Checked;
-            settings.OptionsTheme = (Int32) Theme.Mode;
-            settings.RecordingKeepRawAac = !recordM4aItem.Checked;
-            settings.VolumeStep = volumeStep;
-            settings.SearchMode = SearchDialog.LastMode;
-            settings.SearchCountry = SearchDialog.LastCountry;
-            settings.SearchWindowWidth = SearchDialog.LastSize.Width;
-            settings.SearchWindowHeight = SearchDialog.LastSize.Height;
-            ExtrasSave();
+            SettingsCollect();
             SettingsSave();
 
             // unhook, but don't be annoying with error messages on shutdown:

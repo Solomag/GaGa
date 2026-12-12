@@ -303,6 +303,9 @@ namespace GaGa.NotifyIconPlayer
             Stop();
             source = stream;
             UpdateIcon();
+
+            // Stop() reported the old station: tell about the new one
+            OnStateChanged();
         }
 
         /// <summary>

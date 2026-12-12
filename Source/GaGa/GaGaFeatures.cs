@@ -34,7 +34,25 @@ namespace GaGa
             recordMenuItem.Text = recording ? "Recording (on)" : "Recording";
             recordOpenFolderItem.Enabled = Directory.Exists(recordingsFolder);
 
-            optionsStartWithWindowsItem.Checked = Autostart.IsEnabled;
+            StartWithWindowsUpdate();
+        }
+
+        /// <summary>
+        /// The checkmark tells what Windows really does at logon,
+        /// and which exe it starts when it's not this one.
+        /// </summary>
+        private void StartWithWindowsUpdate()
+        {
+            Boolean enabled = Autostart.IsEnabled;
+            String other = enabled ? Autostart.OtherCopy : null;
+
+            optionsStartWithWindowsItem.Checked = enabled;
+            optionsStartWithWindowsItem.Text = (other == null)
+                ? "Start with Windows"
+                : "Start with Windows (another copy: " + MenuText(Path.GetFileName(other)) + ")";
+            optionsStartWithWindowsItem.ToolTipText = (other == null)
+                ? null
+                : "Windows starts " + other + ", not this GaGa. Click twice to start this one instead.";
         }
 
         ///
@@ -183,7 +201,7 @@ namespace GaGa
                 MessageBox.Show(exception.Message, "Unable to change start with Windows");
             }
 
-            optionsStartWithWindowsItem.Checked = Autostart.IsEnabled;
+            StartWithWindowsUpdate();
         }
 
         ///
@@ -197,7 +215,12 @@ namespace GaGa
         private void UpdateCheck(Boolean interactive)
         {
             if (updateCheckRunning)
+            {
+                // answer the click when the running check ends
+                if (interactive)
+                    updateCheckAnswerUser = true;
                 return;
+            }
 
             updateCheckRunning = true;
             ContextMenuStrip ui = notifyIcon.ContextMenuStrip;
@@ -219,7 +242,9 @@ namespace GaGa
                 ui.BeginInvoke(new Action(() =>
                 {
                     updateCheckRunning = false;
-                    UpdateCheckDone(update, error, interactive);
+                    Boolean answer = interactive || updateCheckAnswerUser;
+                    updateCheckAnswerUser = false;
+                    UpdateCheckDone(update, error, answer);
                 }));
             });
 
@@ -230,6 +255,10 @@ namespace GaGa
 
         private void UpdateCheckDone(Updater.Update update, Exception error, Boolean interactive)
         {
+            // the startup check was turned off while it was asking GitHub:
+            if (!interactive && !optionsCheckUpdatesItem.Checked)
+                return;
+
             if (error != null)
             {
                 if (interactive)
