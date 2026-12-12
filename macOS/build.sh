@@ -9,7 +9,7 @@ set -e
 cd "$(dirname "$0")"
 
 NAME="GaGa"
-VERSION="${GAGA_VERSION:-2026.12.12}"
+VERSION="${GAGA_VERSION:-2026.12.13}"
 BUNDLE_ID="com.github.thekingziga.gaga"
 APP="build/$NAME.app"
 
