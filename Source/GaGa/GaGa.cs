@@ -50,6 +50,7 @@ namespace GaGa
         private readonly ToolStripMenuItem editItem;
         private readonly ToolStripMenuItem searchItem;
         private readonly ToolStripMenuItem randomItem;
+        private readonly ToolStripMenuItem randomAllItem;
         private readonly ToolStripMenuItem exitItem;
 
         // recording submenu:
@@ -142,7 +143,10 @@ namespace GaGa
             searchItem.Text = "&Search stations...";
 
             randomItem = new ToolStripMenuItem();
-            randomItem.Text = "Ra&ndom station";
+            randomItem.Text = "Ra&ndom station (my list)";
+
+            randomAllItem = new ToolStripMenuItem();
+            randomAllItem.Text = "Random station (&all radio)";
 
             // recording submenu:
             recordingsFolder = Path.Combine(Util.ApplicationFolder, "Recordings");
@@ -284,6 +288,7 @@ namespace GaGa
             editItem.Click += OnEditItemClick;
             searchItem.Click += OnSearchItemClick;
             randomItem.Click += OnRandomItemClick;
+            randomAllItem.Click += OnRandomAllItemClick;
             playerPanel.StarButton.Click += OnFavoriteItemClick;
             playerPanel.PlayButton.Click += (s, args) => { player.TogglePlay(); PlayerPanelUpdate(); };
             playerPanel.MuteButton.Click += (s, args) => { player.ToggleMute(); PlayerPanelUpdate(); };
@@ -581,6 +586,7 @@ namespace GaGa
             menu.Items.Add(recentMenuItem);
             menu.Items.Add(searchItem);
             menu.Items.Add(randomItem);
+            menu.Items.Add(randomAllItem);
 
             // with a single group, "Edit streams file..." goes at the end of it,
             // whatever its name; otherwise (several, none, unreadable file) here:

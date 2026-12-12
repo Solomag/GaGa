@@ -295,6 +295,18 @@ namespace GaGa.Search
         }
 
         /// <summary>
+        /// A few random stations of the whole directory.
+        /// Blocking: call from a background thread.
+        /// </summary>
+        public static List<RadioStation> Random(Int32 count)
+        {
+            // the mirrors cache answers by address: a fresh one each time
+            String query = "/json/stations/search?hidebroken=true&order=random&limit=" + count
+                + "&nocache=" + Guid.NewGuid().ToString("N");
+            return Playable(WithMirrors(server => GetJson<List<RadioStation>>(new Uri("https://" + server + query), 20000)));
+        }
+
+        /// <summary>
         /// Ask one mirror, then others when it fails.
         /// </summary>
         private static T WithMirrors<T>(Func<String, T> ask)
